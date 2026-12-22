@@ -5,7 +5,8 @@ compatibility_date = "2025-01-01"
 [vars]
 MONTHLY_CHAR_LIMIT = "1900000"
 RATE_LIMIT_PER_MIN = "30"
-MAX_TEXT_LENGTH = "300"
+DAILY_IP_CHAR_LIMIT = "15000"
+MAX_TEXT_LENGTH = "500"
 
 [[kv_namespaces]]
 binding = "TRANSLATE_CACHE"

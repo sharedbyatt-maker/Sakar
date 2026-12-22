@@ -4,6 +4,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../state/translator_controller.dart';
 import 'screens/history_screen.dart';
 import 'screens/live_screen.dart';
+import 'screens/ocr_screen.dart';
 import 'screens/phrasebook_screen.dart';
 import 'screens/settings_screen.dart';
 
@@ -21,6 +22,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   static const _screens = [
     LiveScreen(),
+    OcrScreen(),
     PhrasebookScreen(),
     HistoryScreen(),
     SettingsScreen(),
@@ -72,6 +74,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               NavigationDestination(
                 icon: Icon(Icons.translate),
                 label: 'တိုက်ရိုက်',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.document_scanner_outlined),
+                label: 'ကင်မရာ',
               ),
               NavigationDestination(
                 icon: Icon(Icons.menu_book_outlined),

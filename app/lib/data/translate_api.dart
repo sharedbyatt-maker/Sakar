@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../core/app_config.dart';
@@ -19,13 +20,34 @@ class TranslateException implements Exception {
   String toString() => message;
 }
 
-/// Cache-first translation client backed by Cloudflare Workers + Azure Translator F0.
+/// Multi-layer cache-first translation client:
+/// L1 in-memory LRU (100 entries) -> L2 SQLite LRU (2000 entries)
+/// -> Cloudflare Worker Edge Cache -> KV Cache -> Azure Translator F0.
 class TranslateApi {
+  static const int _maxMemoryEntries = 100;
+
   final LocalDb _db;
   final http.Client _client;
+  final LinkedHashMap<String, String> _memoryCache = LinkedHashMap();
+  final Map<String, Future<TranslateResult>> _inFlight = {};
 
   TranslateApi(this._db, [http.Client? client])
       : _client = client ?? http.Client();
+
+  String _cacheKey(String from, String to, String cleaned) =>
+      '$from|$to|${cleaned.toLowerCase()}';
+
+  void _rememberInMemory(String key, String translated) {
+    _memoryCache.remove(key);
+    _memoryCache[key] = translated;
+    if (_memoryCache.length > _maxMemoryEntries) {
+      _memoryCache.remove(_memoryCache.keys.first);
+    }
+  }
+
+  void clearMemoryCache() {
+    _memoryCache.clear();
+  }
 
   Future<TranslateResult> translate({
     required String text,
@@ -42,13 +64,49 @@ class TranslateApi {
       return TranslateResult(text: cleaned, fromCache: true);
     }
 
-    // 1. Local SQLite cache (0 ms, 0 network, $0 quota)
+    final key = _cacheKey(from, to, cleaned);
+
+    // 1. L1 In-memory LRU cache (0 ms, 0 disk, 0 network)
+    final memHit = _memoryCache.remove(key);
+    if (memHit != null && memHit.isNotEmpty) {
+      _memoryCache[key] = memHit;
+      return TranslateResult(text: memHit, fromCache: true);
+    }
+
+    // 2. Deduplicate identical in-flight network requests
+    final existing = _inFlight[key];
+    if (existing != null) {
+      return existing;
+    }
+
+    final future = _translateUncached(
+      key: key,
+      cleaned: cleaned,
+      from: from,
+      to: to,
+    );
+    _inFlight[key] = future;
+    try {
+      return await future;
+    } finally {
+      _inFlight.remove(key);
+    }
+  }
+
+  Future<TranslateResult> _translateUncached({
+    required String key,
+    required String cleaned,
+    required String from,
+    required String to,
+  }) async {
+    // 3. L2 Local SQLite cache (0 network, $0 quota)
     final localHit = await _db.getCached(from, to, cleaned);
     if (localHit != null && localHit.isNotEmpty) {
+      _rememberInMemory(key, localHit);
       return TranslateResult(text: localHit, fromCache: true);
     }
 
-    // 2. Cloudflare Worker edge proxy -> KV cache -> Azure Translator F0
+    // 4. Cloudflare Worker edge proxy -> Edge/KV cache -> Azure Translator F0
     final uri = Uri.parse('${AppConfig.workerBaseUrl}/v1/translate');
     final http.Response response;
     try {
@@ -95,6 +153,7 @@ class TranslateApi {
     }
 
     if (translated.isNotEmpty) {
+      _rememberInMemory(key, translated);
       await _db.putCached(from, to, cleaned, translated);
     }
     return TranslateResult(

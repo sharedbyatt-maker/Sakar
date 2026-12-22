@@ -3,10 +3,15 @@ import 'package:flutter/foundation.dart';
 
 /// Central configuration for Backend + Cross-Platform (Android & iOS) AdMob IDs.
 class AppConfig {
-  // Replace with your deployed Cloudflare Worker URL & secret token.
-  static const String workerBaseUrl =
-      'https://sakar-api.YOUR_SUBDOMAIN.workers.dev';
-  static const String appApiToken = 'REPLACE_WITH_APP_API_TOKEN';
+  // Inject via --dart-define=WORKER_BASE_URL=... --dart-define=APP_API_TOKEN=...
+  static const String workerBaseUrl = String.fromEnvironment(
+    'WORKER_BASE_URL',
+    defaultValue: 'https://sakar-api.YOUR_SUBDOMAIN.workers.dev',
+  );
+  static const String appApiToken = String.fromEnvironment(
+    'APP_API_TOKEN',
+    defaultValue: 'REPLACE_WITH_APP_API_TOKEN',
+  );
 
   static const Duration apiTimeout = Duration(seconds: 8);
   static const int interstitialEveryTurns = 7;

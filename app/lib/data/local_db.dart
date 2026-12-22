@@ -33,9 +33,9 @@ class HistoryItem {
   }
 }
 
-/// Local SQLite database for LRU translation cache (500 entries) and history (200 entries).
+/// Local SQLite database for LRU translation cache (2000 entries) and history (200 entries).
 class LocalDb {
-  static const int _maxCacheEntries = 500;
+  static const int _maxCacheEntries = 2000;
   static const int _maxHistoryEntries = 200;
 
   Database? _db;
@@ -119,6 +119,17 @@ class LocalDb {
         LIMIT $_maxCacheEntries
       )
     ''');
+  }
+
+  Future<int> getCacheCount() async {
+    final db = await _open();
+    final rows = await db.rawQuery('SELECT COUNT(*) AS cnt FROM translation_cache');
+    return (rows.first['cnt'] as int?) ?? 0;
+  }
+
+  Future<void> clearCache() async {
+    final db = await _open();
+    await db.delete('translation_cache');
   }
 
   Future<void> addHistory(HistoryItem item) async {

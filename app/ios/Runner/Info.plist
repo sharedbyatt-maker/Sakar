@@ -27,11 +27,15 @@
     <key>UIMainStoryboardFile</key>
     <string>Main</string>
 
-    <!-- Required for iOS Voice Translation -->
+    <!-- Required for iOS Voice & Camera OCR Translation -->
     <key>NSMicrophoneUsageDescription</key>
     <string>Microphone access is needed to listen to your voice for live translation.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Speech recognition is needed to convert spoken Burmese and foreign languages into text.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Camera access is needed to capture signs and menus for photo translation.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Photo library access is needed to select images for photo translation.</string>
 
     <!-- Replace with your real AdMob iOS App ID before App Store release -->
     <key>GADApplicationIdentifier</key>
