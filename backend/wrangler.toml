@@ -1,0 +1,12 @@
+name = "sakar-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+MONTHLY_CHAR_LIMIT = "1900000"
+RATE_LIMIT_PER_MIN = "30"
+MAX_TEXT_LENGTH = "300"
+
+[[kv_namespaces]]
+binding = "TRANSLATE_CACHE"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"

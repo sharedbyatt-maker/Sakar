@@ -1,0 +1,38 @@
+# OS & Editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Node / Cloudflare Wrangler
+node_modules/
+.wrangler/
+.dev.vars
+backend/dist/
+
+# Flutter / Dart
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/build/
+app/coverage/
+*.g.dart
+
+# Android
+app/android/.gradle/
+app/android/local.properties
+app/android/key.properties
+*.jks
+*.keystore
+
+# iOS
+app/ios/Pods/
+app/ios/.symlinks/
+app/ios/Flutter/ephemeral/
+app/ios/Flutter/Generated.xcconfig
+app/ios/Runner/GeneratedPluginRegistrant.*
+
+# Secrets
+.env
+.env.*

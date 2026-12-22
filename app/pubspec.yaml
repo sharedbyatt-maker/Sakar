@@ -1,0 +1,29 @@
+name: sakar
+description: Real-time MY <-> EN / TH / JP / CN live voice translator for Android & iOS.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  speech_to_text: ^7.0.0
+  flutter_tts: ^4.2.2
+  http: ^1.2.2
+  sqflite: ^2.4.1
+  path: ^1.9.0
+  google_mobile_ads: ^5.3.0
+  shared_preferences: ^2.3.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/data/phrasebook.json
