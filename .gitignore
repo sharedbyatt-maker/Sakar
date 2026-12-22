@@ -36,3 +36,6 @@ app/ios/Runner/GeneratedPluginRegistrant.*
 # Secrets
 .env
 .env.*
+
+# Raw brand/store zip archives
+Images/

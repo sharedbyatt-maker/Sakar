@@ -1,0 +1,36 @@
+# Sakar (စကား) Brand Identity v1.0 — Native Splash Screen Config
+# 1. Add dev_dependency in app/pubspec.yaml:
+#      flutter_native_splash: ^2.4.4
+# 2. Copy PNGs from this ZIP into: app/assets/splash/
+# 3. Copy this file to: app/flutter_native_splash.yaml
+# 4. Run inside app/:
+#      dart run flutter_native_splash:create --path=flutter_native_splash.yaml
+
+flutter_native_splash:
+  color: "#091418"
+  image: assets/splash/splash_logo_ios_1024.png
+  branding: assets/splash/splash_branding_dark.png
+  branding_mode: bottom
+  branding_bottom_padding: 36
+
+  # Optional Light Mode fallback (remove if app is Dark-Only)
+  color_dark: "#091418"
+  image_dark: assets/splash/splash_logo_ios_1024.png
+  branding_dark: assets/splash/splash_branding_dark.png
+
+  android_12:
+    color: "#091418"
+    icon_background_color: "#091418"
+    image: assets/splash/splash_logo_1152.png
+    branding: assets/splash/splash_branding_dark.png
+    branding_bottom_padding: 36
+
+    color_dark: "#091418"
+    icon_background_color_dark: "#091418"
+    image_dark: assets/splash/splash_logo_1152.png
+    branding_dark: assets/splash/splash_branding_dark.png
+
+  android: true
+  ios: true
+  web: false
+  fullscreen: false
