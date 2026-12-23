@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/languages.dart';
+import '../../core/sakar_theme.dart';
 import '../../data/local_db.dart';
 import '../../state/translator_controller.dart';
 
@@ -29,10 +30,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               prefixIcon: const Icon(Icons.search),
               hintText: 'မှတ်တမ်း ရှာဖွေရန်…',
               filled: true,
-              fillColor: const Color(0xFF141E26),
-              border: OutlineInputBorder(
+              fillColor: SakarColors.slateElevated,
+              enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide.none,
+                borderSide: const BorderSide(color: SakarColors.hairlineDark),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: SakarColors.jadeGlow),
               ),
             ),
           ),
@@ -47,9 +52,29 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               final items = snapshot.data!;
               if (items.isEmpty) {
                 return const Center(
-                  child: Text(
-                    'ဘာသာပြန် မှတ်တမ်း မရှိသေးပါ။',
-                    style: TextStyle(color: Colors.white54),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.history_rounded,
+                        size: 48,
+                        color: Colors.white24,
+                      ),
+                      SizedBox(height: 10),
+                      Text(
+                        'ဘာသာပြန် မှတ်တမ်း မရှိသေးပါ။',
+                        style: TextStyle(
+                          color: Colors.white60,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        'တိုက်ရိုက် သို့မဟုတ် ကင်မရာ ဘာသာပြန်များ ဒီမှာ ပေါ်ပါမည်',
+                        style: TextStyle(color: Colors.white38, fontSize: 12),
+                      ),
+                    ],
                   ),
                 );
               }

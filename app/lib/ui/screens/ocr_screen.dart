@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/languages.dart';
+import '../../core/sakar_theme.dart';
 import '../../data/local_db.dart';
 import '../../data/translate_api.dart';
 import '../../services/ocr_service.dart';
@@ -150,7 +151,6 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final allTargets = [
       AppLanguages.myanmar,
       ...AppLanguages.foreignLanguages,
@@ -161,77 +161,141 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
         title: const Text('ကင်မရာ / ဓာတ်ပုံ ဘာသာပြန်'),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 20),
         children: [
-          // Language selector row
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<AppLanguage>(
-                  initialValue: _sourceLang,
-                  decoration: const InputDecoration(
-                    labelText: 'ဓာတ်ပုံထဲက ဘာသာစကား',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: OcrService.supportedSourceLanguages
-                      .map(
-                        (lang) => DropdownMenuItem(
-                          value: lang,
-                          child: Text('${lang.flag} ${lang.burmeseName}'),
+          // Sleek Language Selector Card
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<AppLanguage>(
+                      initialValue: _sourceLang,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: 'မူရင်း',
+                        filled: true,
+                        fillColor: SakarColors.slateElevated,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
                         ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _sourceLang = v);
-                  },
-                ),
-              ),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 8),
-                child: Icon(Icons.arrow_forward),
-              ),
-              Expanded(
-                child: DropdownButtonFormField<AppLanguage>(
-                  initialValue: _targetLang,
-                  decoration: const InputDecoration(
-                    labelText: 'ဘာသာပြန်မည့် ဘာသာစကား',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: allTargets
-                      .map(
-                        (lang) => DropdownMenuItem(
-                          value: lang,
-                          child: Text('${lang.flag} ${lang.burmeseName}'),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
                         ),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _targetLang = v);
-                  },
-                ),
+                      ),
+                      items: OcrService.supportedSourceLanguages
+                          .map(
+                            (lang) => DropdownMenuItem(
+                              value: lang,
+                              child: Text(
+                                '${lang.flag} ${lang.burmeseName}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _sourceLang = v);
+                      },
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8),
+                    child: Icon(
+                      Icons.arrow_forward_rounded,
+                      color: SakarColors.jadeGlow,
+                      size: 20,
+                    ),
+                  ),
+                  Expanded(
+                    child: DropdownButtonFormField<AppLanguage>(
+                      initialValue: _targetLang,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: 'ဘာသာပြန်',
+                        filled: true,
+                        fillColor: SakarColors.slateElevated,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                      ),
+                      items: allTargets
+                          .map(
+                            (lang) => DropdownMenuItem(
+                              value: lang,
+                              child: Text(
+                                '${lang.flag} ${lang.burmeseName}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _targetLang = v);
+                      },
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
-          // Camera & Gallery buttons
+          // Crisp Single-line Camera & Gallery buttons
           Row(
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: _isProcessing ? null : () => _pickAndScan(ImageSource.camera),
-                  icon: const Icon(Icons.camera_alt_outlined),
-                  label: const Text('ကင်မရာ ရိုက်မယ်'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: SakarColors.sakarJade,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onPressed: _isProcessing
+                      ? null
+                      : () => _pickAndScan(ImageSource.camera),
+                  icon: const Icon(Icons.camera_alt_rounded, size: 20),
+                  label: const Text('ကင်မရာ'),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: _isProcessing ? null : () => _pickAndScan(ImageSource.gallery),
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('ဓာတ်ပုံ ရွေးမယ်'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: SakarColors.hairlineDark),
+                    backgroundColor: SakarColors.slateSurface,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onPressed: _isProcessing
+                      ? null
+                      : () => _pickAndScan(ImageSource.gallery),
+                  icon: const Icon(Icons.photo_library_rounded, size: 20),
+                  label: const Text('ဓာတ်ပုံရွေး'),
                 ),
               ),
             ],
@@ -240,7 +304,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
           if (_imagePath != null) ...[
             const SizedBox(height: 14),
             ClipRRect(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
               child: Image.file(
                 File(_imagePath!),
                 height: 160,
@@ -251,44 +315,74 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
           ],
 
           if (_isProcessing) ...[
-            const SizedBox(height: 16),
-            const LinearProgressIndicator(),
+            const SizedBox(height: 14),
+            const LinearProgressIndicator(
+              minHeight: 3,
+              color: SakarColors.jadeGlow,
+              backgroundColor: SakarColors.slateElevated,
+            ),
           ],
 
           if (_error != null) ...[
             const SizedBox(height: 12),
-            Card(
-              color: scheme.errorContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(
-                  _error!,
-                  style: TextStyle(color: scheme.onErrorContainer),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: SakarColors.recordingCoral.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: SakarColors.recordingCoral.withValues(alpha: 0.5),
                 ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: SakarColors.recordingCoral,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _error!,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           TextField(
             controller: _sourceController,
             maxLines: 4,
             decoration: InputDecoration(
               labelText: 'ဖတ်ယူရရှိသော စာသား (ပြင်ဆင်နိုင်သည်)',
-              border: const OutlineInputBorder(),
+              filled: true,
+              fillColor: SakarColors.slateSurface,
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: const BorderSide(color: SakarColors.hairlineDark),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: const BorderSide(color: SakarColors.jadeGlow),
+              ),
               suffixIcon: IconButton(
                 tooltip: 'ဘာသာပြန်မယ်',
-                icon: const Icon(Icons.translate),
+                icon: const Icon(
+                  Icons.translate_rounded,
+                  color: SakarColors.jadeGlow,
+                ),
                 onPressed: _isProcessing ? null : _translateCurrentText,
               ),
             ),
           ),
 
           if (_translatedText.isNotEmpty) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             Card(
-              elevation: 0,
-              color: scheme.secondaryContainer.withValues(alpha: 0.45),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -298,22 +392,43 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                       children: [
                         Text(
                           '${_targetLang.flag} ${_targetLang.burmeseName}',
-                          style: Theme.of(context).textTheme.labelLarge,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white70,
+                          ),
                         ),
                         const Spacer(),
                         if (_fromCache)
-                          Chip(
-                            label: const Text('Cached'),
-                            visualDensity: VisualDensity.compact,
-                            backgroundColor: scheme.tertiaryContainer,
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: SakarColors.cacheMint.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'Cached',
+                              style: TextStyle(
+                                color: SakarColors.cacheMint,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                         IconButton(
                           tooltip: 'ကူးယူမယ်',
                           icon: const Icon(Icons.copy_outlined, size: 20),
                           onPressed: () {
-                            Clipboard.setData(ClipboardData(text: _translatedText));
+                            Clipboard.setData(
+                              ClipboardData(text: _translatedText),
+                            );
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('စာသား ကူးယူပြီးပါပြီ')),
+                              const SnackBar(
+                                content: Text('စာသား ကူးယူပြီးပါပြီ'),
+                              ),
                             );
                           },
                         ),
@@ -330,12 +445,17 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    const Divider(height: 14),
                     SelectableText(
                       _translatedText,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            height: 1.5,
-                          ),
+                      style: TextStyle(
+                        fontSize: 20,
+                        height: 1.5,
+                        fontWeight: FontWeight.w600,
+                        color: _targetLang.apiCode == 'my'
+                            ? SakarColors.amberSubtitle
+                            : Colors.white,
+                      ),
                     ),
                   ],
                 ),

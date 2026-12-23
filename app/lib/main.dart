@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/sakar_theme.dart';
 import 'state/translator_controller.dart';
 import 'ui/home_shell.dart';
 
@@ -24,25 +25,10 @@ class SakarApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF0F766E),
-      brightness: Brightness.dark,
-    );
-
     return MaterialApp(
       title: 'Sakar',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: colorScheme,
-        scaffoldBackgroundColor: const Color(0xFF0B1116),
-        cardTheme: CardThemeData(
-          color: const Color(0xFF141E26),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-        ),
-      ),
+      theme: SakarTheme.dark,
       home: const HomeShell(),
     );
   }
