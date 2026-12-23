@@ -72,138 +72,145 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     ];
 
     return Scaffold(
+      backgroundColor: SakarColors.obsidianCanvas,
       body: SafeArea(
-        child: IndexedStack(index: _index, children: screens),
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           children: [
-            // Policy-safe AdMob banner cleanly separated above the floating dock
+            // Policy-safe AdMob Banner at the very top edge below status bar (12dp clearance)
             if (!adFree && _bannerLoaded && _banner != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4, bottom: 8),
+              Container(
+                width: double.infinity,
+                color: SakarColors.obsidianCanvas,
+                padding: const EdgeInsets.only(top: 6, bottom: 12),
+                alignment: Alignment.center,
                 child: SizedBox(
                   width: _banner!.size.width.toDouble(),
                   height: _banner!.size.height.toDouble(),
                   child: AdWidget(ad: _banner!),
                 ),
               ),
-
-            // Floating Rounded Pill Navigation Dock + Elevated Center LIVE Orb
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: SizedBox(
-                height: 68,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.bottomCenter,
-                  children: [
-                    Container(
-                      height: 58,
-                      decoration: BoxDecoration(
-                        color: SakarColors.slateSurface,
-                        borderRadius: BorderRadius.circular(28),
-                        border: Border.all(color: SakarColors.hairlineDark),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x55000000),
-                            blurRadius: 14,
-                            offset: Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          _DockItem(
-                            icon: Icons.home_outlined,
-                            activeIcon: Icons.home_rounded,
-                            label: 'ပင်မ',
-                            selected: _index == 0,
-                            onTap: () => _selectTab(0),
-                          ),
-                          _DockItem(
-                            icon: Icons.document_scanner_outlined,
-                            activeIcon: Icons.document_scanner_rounded,
-                            label: 'ကင်မရာ',
-                            selected: _index == 1,
-                            onTap: () => _selectTab(1),
-                          ),
-                          const SizedBox(width: 68),
-                          _DockItem(
-                            icon: Icons.menu_book_outlined,
-                            activeIcon: Icons.menu_book_rounded,
-                            label: 'စကားစု',
-                            selected: _index == 3,
-                            onTap: () => _selectTab(3),
-                          ),
-                          _DockItem(
-                            icon: Icons.tune_outlined,
-                            activeIcon: Icons.tune_rounded,
-                            label: 'ဆက်တင်',
-                            selected: _index == 4,
-                            onTap: () => _selectTab(4),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // Elevated Circular Center LIVE Button
-                    Positioned(
-                      top: 0,
-                      child: GestureDetector(
-                        onTap: () {
-                          if (_index != 2) {
-                            _selectTab(2);
-                          } else {
-                            ref
-                                .read(translatorControllerProvider.notifier)
-                                .toggleLiveMode();
-                          }
-                        },
-                        child: Container(
-                          width: 58,
-                          height: 58,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: liveActive
-                                ? SakarColors.recordingCoral
-                                : (_index == 2
-                                    ? SakarColors.jadeGlow
-                                    : SakarColors.sakarJade),
-                            border: Border.all(
-                              color: SakarColors.obsidianCanvas,
-                              width: 4,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: (liveActive
-                                        ? SakarColors.recordingCoral
-                                        : SakarColors.jadeGlow)
-                                    .withValues(alpha: 0.35),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Icon(
-                            liveActive
-                                ? Icons.stop_rounded
-                                : Icons.graphic_eq_rounded,
-                            color: liveActive
-                                ? Colors.white
-                                : SakarColors.obsidianCanvas,
-                            size: 26,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            Expanded(
+              child: IndexedStack(index: _index, children: screens),
             ),
           ],
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+          child: SizedBox(
+            height: 68,
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.bottomCenter,
+              children: [
+                // Floating Pill Dock (#0F1E24 + 0.5px edge highlight)
+                Container(
+                  height: 58,
+                  decoration: BoxDecoration(
+                    color: SakarColors.dockSurface,
+                    borderRadius: BorderRadius.circular(29),
+                    border: Border.all(
+                      color: SakarColors.hairlineDark,
+                      width: 0.75,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x66000000),
+                        blurRadius: 16,
+                        offset: Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      _DockItem(
+                        icon: Icons.home_outlined,
+                        activeIcon: Icons.home_rounded,
+                        label: 'ပင်မ',
+                        selected: _index == 0,
+                        onTap: () => _selectTab(0),
+                      ),
+                      _DockItem(
+                        icon: Icons.document_scanner_outlined,
+                        activeIcon: Icons.document_scanner_rounded,
+                        label: 'ကင်မရာ',
+                        selected: _index == 1,
+                        onTap: () => _selectTab(1),
+                      ),
+                      const SizedBox(width: 74),
+                      _DockItem(
+                        icon: Icons.menu_book_outlined,
+                        activeIcon: Icons.menu_book_rounded,
+                        label: 'စကားစု',
+                        selected: _index == 3,
+                        onTap: () => _selectTab(3),
+                      ),
+                      _DockItem(
+                        icon: Icons.tune_outlined,
+                        activeIcon: Icons.tune_rounded,
+                        label: 'ဆက်တင်',
+                        selected: _index == 4,
+                        onTap: () => _selectTab(4),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Single Iconic Elevated Glowing Circular LIVE Button
+                Positioned(
+                  top: 0,
+                  child: GestureDetector(
+                    onTap: () {
+                      if (_index != 2) {
+                        _selectTab(2);
+                      } else {
+                        ref
+                            .read(translatorControllerProvider.notifier)
+                            .toggleLiveMode();
+                      }
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: liveActive
+                            ? SakarColors.recordingCoral
+                            : SakarColors.jadeGlow,
+                        border: Border.all(
+                          color: SakarColors.obsidianCanvas,
+                          width: 4,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: (liveActive
+                                    ? SakarColors.recordingCoral
+                                    : SakarColors.jadeGlow)
+                                .withValues(alpha: 0.45),
+                            blurRadius: 16,
+                            spreadRadius: 1,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Icon(
+                        liveActive
+                            ? Icons.stop_rounded
+                            : Icons.graphic_eq_rounded,
+                        color: liveActive
+                            ? Colors.white
+                            : SakarColors.obsidianCanvas,
+                        size: 27,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -237,17 +244,18 @@ class _DockItem extends StatelessWidget {
             Icon(
               selected ? activeIcon : icon,
               size: 21,
-              color: selected ? SakarColors.jadeGlow : SakarColors.textMuted,
+              color:
+                  selected ? SakarColors.jadeGlow : SakarColors.textSecondary,
             ),
             const SizedBox(height: 2),
             Text(
               label,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                 color: selected
-                    ? SakarColors.textPrimary
-                    : SakarColors.textMuted,
+                    ? SakarColors.jadeGlow
+                    : SakarColors.textSecondary,
               ),
             ),
           ],
