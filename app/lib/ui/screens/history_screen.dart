@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/languages.dart';
 import '../../core/sakar_theme.dart';
@@ -14,6 +15,7 @@ class HistoryScreen extends ConsumerStatefulWidget {
 
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   String _query = '';
+  bool _favoritesOnly = false;
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +25,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
           child: TextField(
             onChanged: (val) => setState(() => _query = val),
             decoration: InputDecoration(
@@ -42,6 +44,24 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             ),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: Row(
+            children: [
+              ChoiceChip(
+                label: const Text('အားလုံး'),
+                selected: !_favoritesOnly,
+                onSelected: (_) => setState(() => _favoritesOnly = false),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('⭐ အကြိုက်ဆုံး'),
+                selected: _favoritesOnly,
+                onSelected: (_) => setState(() => _favoritesOnly = true),
+              ),
+            ],
+          ),
+        ),
         Expanded(
           child: FutureBuilder<List<HistoryItem>>(
             future: db.getHistory(query: _query),
@@ -49,28 +69,35 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               if (!snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
-              final items = snapshot.data!;
+              final allItems = snapshot.data!;
+              final items = _favoritesOnly
+                  ? allItems.where((e) => e.isFavorite).toList()
+                  : allItems;
               if (items.isEmpty) {
-                return const Center(
+                return Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.history_rounded,
+                        _favoritesOnly
+                            ? Icons.star_border_rounded
+                            : Icons.history_rounded,
                         size: 48,
                         color: Colors.white24,
                       ),
-                      SizedBox(height: 10),
+                      const SizedBox(height: 10),
                       Text(
-                        'ဘာသာပြန် မှတ်တမ်း မရှိသေးပါ။',
-                        style: TextStyle(
+                        _favoritesOnly
+                            ? 'အကြိုက်ဆုံး မှတ်တမ်း မရှိသေးပါ။'
+                            : 'ဘာသာပြန် မှတ်တမ်း မရှိသေးပါ။',
+                        style: const TextStyle(
                           color: Colors.white60,
                           fontSize: 15,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      SizedBox(height: 4),
-                      Text(
+                      const SizedBox(height: 4),
+                      const Text(
                         'တိုက်ရိုက် သို့မဟုတ် ကင်မရာ ဘာသာပြန်များ ဒီမှာ ပေါ်ပါမည်',
                         style: TextStyle(color: Colors.white38, fontSize: 12),
                       ),
@@ -79,47 +106,102 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 );
               }
               return ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
                 itemCount: items.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {
                   final item = items[index];
                   final targetLang = AppLanguages.byApiCode(item.targetLang);
                   return Card(
-                    child: ListTile(
-                      title: Text(item.sourceText),
-                      subtitle: Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          item.translatedText,
-                          style: const TextStyle(color: Color(0xFFFFE082)),
-                        ),
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (targetLang.supportsNativeTts)
-                            IconButton(
-                              icon: const Icon(Icons.volume_up),
-                              onPressed: () => ctrl.speakPhrase(
-                                item.translatedText,
-                                targetLang,
+                          Text(
+                            item.sourceText,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Colors.white70,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            item.translatedText,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: SakarColors.amberSubtitle,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              if (targetLang.supportsNativeTts)
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'အသံဖွင့်ရန်',
+                                  icon: const Icon(Icons.volume_up_outlined, size: 19),
+                                  onPressed: () => ctrl.speakPhrase(
+                                    item.translatedText,
+                                    targetLang,
+                                  ),
+                                ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Copy ကူးရန်',
+                                icon: const Icon(Icons.copy_outlined, size: 18),
+                                onPressed: () {
+                                  Clipboard.setData(
+                                    ClipboardData(text: item.translatedText),
+                                  );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('စာသား Copy ကူးပြီးပါပြီ'),
+                                      duration: Duration(seconds: 1),
+                                    ),
+                                  );
+                                },
                               ),
-                            ),
-                          IconButton(
-                            icon: Icon(
-                              item.isFavorite ? Icons.star : Icons.star_border,
-                              color: item.isFavorite ? Colors.amber : null,
-                            ),
-                            onPressed: item.id == null
-                                ? null
-                                : () async {
-                                    await db.toggleFavorite(
-                                      item.id!,
-                                      !item.isFavorite,
-                                    );
-                                    if (mounted) setState(() {});
-                                  },
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'အကြိုက်ဆုံး',
+                                icon: Icon(
+                                  item.isFavorite
+                                      ? Icons.star_rounded
+                                      : Icons.star_border_rounded,
+                                  color: item.isFavorite
+                                      ? SakarColors.warmAmber
+                                      : null,
+                                  size: 20,
+                                ),
+                                onPressed: item.id == null
+                                    ? null
+                                    : () async {
+                                        await db.toggleFavorite(
+                                          item.id!,
+                                          !item.isFavorite,
+                                        );
+                                        if (mounted) setState(() {});
+                                      },
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'ဖျက်ရန်',
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 19,
+                                  color: Colors.white54,
+                                ),
+                                onPressed: item.id == null
+                                    ? null
+                                    : () async {
+                                        await db.deleteHistory(item.id!);
+                                        if (mounted) setState(() {});
+                                      },
+                              ),
+                            ],
                           ),
                         ],
                       ),

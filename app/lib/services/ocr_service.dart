@@ -1,14 +1,19 @@
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import '../core/languages.dart';
 
-/// On-device OCR service powered by Google ML Kit Text Recognition.
-/// Supports English (Latin), Japanese, and Chinese scripts offline.
+/// On-device ML Kit OCR (EN/JP/CN) + Cloud Vision OCR routing (TH/MY).
 class OcrService {
   static const List<AppLanguage> supportedSourceLanguages = [
+    AppLanguages.thai,
     AppLanguages.english,
     AppLanguages.japanese,
     AppLanguages.chinese,
+    AppLanguages.myanmar,
   ];
+
+  /// Thai and Myanmar scripts use Gemini Vision OCR on the backend.
+  static bool usesCloudVision(AppLanguage lang) =>
+      lang.apiCode == 'th' || lang.apiCode == 'my';
 
   TextRecognitionScript _scriptFor(AppLanguage lang) {
     switch (lang.apiCode) {

@@ -16,6 +16,7 @@ class LiveScreen extends ConsumerStatefulWidget {
 
 class _LiveScreenState extends ConsumerState<LiveScreen> {
   final TextEditingController _writeController = TextEditingController();
+  bool _typeFromMyanmar = true;
 
   @override
   void dispose() {
@@ -258,6 +259,27 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                           color: Colors.white70,
                         ),
                       ),
+                      if (state.lastWasCached && state.myanmarText.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: SakarColors.cacheMint.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            'Cached',
+                            style: TextStyle(
+                              color: SakarColors.cacheMint,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                       const Spacer(),
                       IconButton(
                         visualDensity: VisualDensity.compact,
@@ -339,21 +361,50 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
 
           const SizedBox(height: 10),
 
-          // Write-to-Talk quick input bar
+          // Bidirectional Write/Paste-to-Translate quick input bar
           Row(
             children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () =>
+                    setState(() => _typeFromMyanmar = !_typeFromMyanmar),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 11,
+                  ),
+                  decoration: BoxDecoration(
+                    color: SakarColors.slateElevated,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: SakarColors.hairlineDark),
+                  ),
+                  child: Text(
+                    _typeFromMyanmar
+                        ? 'MY→${state.foreignLang.shortCode}'
+                        : '${state.foreignLang.shortCode}→MY',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: SakarColors.jadeGlow,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
               Expanded(
                 child: TextField(
                   controller: _writeController,
                   textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _submitTyped(true),
+                  onSubmitted: (_) => _submitTyped(_typeFromMyanmar),
                   style: const TextStyle(fontSize: 14),
                   decoration: InputDecoration(
-                    hintText: 'မြန်မာလို စာရိုက်ပြီး အသံထွက်ပြောခိုင်းပါ…',
+                    hintText: _typeFromMyanmar
+                        ? 'မြန်မာလို စာရိုက်/Paste လုပ်ပါ…'
+                        : '${state.foreignLang.nativeName} စာရိုက်/Paste လုပ်ပါ…',
                     hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
+                      horizontal: 12,
                       vertical: 12,
                     ),
                     filled: true,
@@ -369,7 +420,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               FilledButton(
                 style: FilledButton.styleFrom(
                   backgroundColor: SakarColors.jadeGlow,
@@ -380,7 +431,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                onPressed: () => _submitTyped(true),
+                onPressed: () => _submitTyped(_typeFromMyanmar),
                 child: const Icon(Icons.send_rounded, size: 20),
               ),
             ],

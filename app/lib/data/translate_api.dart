@@ -12,6 +12,16 @@ class TranslateResult {
   const TranslateResult({required this.text, required this.fromCache});
 }
 
+class OcrTranslateResult {
+  final String extracted;
+  final String translated;
+
+  const OcrTranslateResult({
+    required this.extracted,
+    required this.translated,
+  });
+}
+
 class TranslateException implements Exception {
   final String message;
   const TranslateException(this.message);
@@ -160,5 +170,56 @@ class TranslateApi {
       text: translated,
       fromCache: map['cached'] == true,
     );
+  }
+
+  /// Multimodal Vision OCR + Translation (used for Thai & Myanmar images).
+  Future<OcrTranslateResult> translateImage({
+    required String imageBase64,
+    required String from,
+    required String to,
+    String mimeType = 'image/jpeg',
+  }) async {
+    final uri = Uri.parse('${AppConfig.workerBaseUrl}/v1/ocr-translate');
+    final http.Response response;
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'X-App-Token': AppConfig.appApiToken,
+            },
+            body: jsonEncode({
+              'imageBase64': imageBase64,
+              'mimeType': mimeType,
+              'from': from,
+              'to': to,
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw const TranslateException(
+        'အင်တာနက်ချိတ်ဆက်မှု မရပါ — ကွန်ရက်ပြန်စစ်ပါ။',
+      );
+    }
+
+    if (response.statusCode == 429) {
+      throw const TranslateException(
+        'တစ်မိနစ်အတွင်း အကြိမ်ရေ များနေပါသည် — ခဏစောင့်ပြီး ပြန်စမ်းပါ။',
+      );
+    }
+    if (response.statusCode != 200) {
+      throw TranslateException('ဓာတ်ပုံ ဘာသာပြန်မရပါ (HTTP ${response.statusCode})');
+    }
+
+    final map = jsonDecode(response.body) as Map<String, dynamic>;
+    final extracted = (map['extracted'] as String? ?? '').trim();
+    var translated = (map['translated'] as String? ?? '').trim();
+    if (to == 'my' && translated.isNotEmpty) {
+      translated = BurmeseText.warmBurmese(
+        BurmeseText.normalizeMyanmar(translated),
+      );
+    }
+    return OcrTranslateResult(extracted: extracted, translated: translated);
   }
 }

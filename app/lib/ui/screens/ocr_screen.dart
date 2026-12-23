@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,7 +23,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
   final OcrService _ocr = OcrService();
   final TextEditingController _sourceController = TextEditingController();
 
-  AppLanguage _sourceLang = AppLanguages.english;
+  AppLanguage _sourceLang = AppLanguages.thai;
   AppLanguage _targetLang = AppLanguages.myanmar;
   String? _imagePath;
   String _translatedText = '';
@@ -67,6 +68,43 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
     });
 
     try {
+      if (OcrService.usesCloudVision(_sourceLang)) {
+        final bytes = await File(picked.path).readAsBytes();
+        final b64 = base64Encode(bytes);
+        final res = await ref.read(translateApiProvider).translateImage(
+              imageBase64: b64,
+              from: _sourceLang.apiCode,
+              to: _targetLang.apiCode,
+            );
+        if (!mounted) return;
+        _sourceController.text = res.extracted;
+        if (res.extracted.isEmpty && res.translated.isEmpty) {
+          setState(() {
+            _isProcessing = false;
+            _error = 'ဓာတ်ပုံထဲတွင် စာသား မတွေ့ပါ — ပိုမိုကြည်လင်စွာ ပြန်ရိုက်ကြည့်ပါ။';
+          });
+          return;
+        }
+        setState(() {
+          _translatedText = res.translated;
+          _fromCache = false;
+          _isProcessing = false;
+        });
+        if (res.translated.isNotEmpty) {
+          await ref.read(localDbProvider).addHistory(
+                HistoryItem(
+                  sourceLang: _sourceLang.apiCode,
+                  targetLang: _targetLang.apiCode,
+                  sourceText: res.extracted,
+                  translatedText: res.translated,
+                  createdAt: DateTime.now().millisecondsSinceEpoch,
+                ),
+              );
+          ref.read(adServiceProvider).recordCompletedTurn(isBusy: false);
+        }
+        return;
+      }
+
       final recognized = await _ocr.recognizeFromPath(picked.path, _sourceLang);
       if (!mounted) return;
       _sourceController.text = recognized;
@@ -78,6 +116,13 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
         return;
       }
       await _translateCurrentText();
+    } on TranslateException catch (e) {
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+          _error = e.message;
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {

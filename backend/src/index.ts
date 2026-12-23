@@ -33,6 +33,7 @@ const PRIMARY_CACHE_TTL_SECONDS = 60 * 60 * 24 * 90; // 90 days
 const FALLBACK_CACHE_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 const EDGE_CACHE_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days in Cloudflare Edge Cache
 const MAX_BODY_BYTES = 4096;
+const MAX_OCR_BODY_BYTES = 3 * 1024 * 1024; // 3 MB base64 image payload
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const SEALION_MODEL = "@cf/aisingapore/gemma-sea-lion-v4-27b-it";
 const M2M100_MODEL = "@cf/meta/m2m100-1.2b";
@@ -47,6 +48,13 @@ const MAX_MAP_SIZE = 2000;
 
 interface TranslateRequest {
   text?: string;
+  from?: string;
+  to?: string;
+}
+
+interface OcrTranslateRequest {
+  imageBase64?: string;
+  mimeType?: string;
   from?: string;
   to?: string;
 }
@@ -197,6 +205,83 @@ async function translateWithGemini(
   return stripOuterQuotes(raw);
 }
 
+async function ocrAndTranslateWithGemini(
+  env: Env,
+  imageBase64: string,
+  mimeType: string,
+  from: string,
+  to: string
+): Promise<{ extracted: string; translated: string }> {
+  if (!env.GEMINI_API_KEY) {
+    throw new Error("gemini_key_missing");
+  }
+  const model = (env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const prompt =
+    `Extract all readable ${LANG_NAMES[from] ?? from} text from this image and translate it naturally into ${LANG_NAMES[to] ?? to} for everyday understanding. ` +
+    `Return ONLY valid JSON in this exact format with no markdown fences: {"extracted":"...","translated":"..."}. ` +
+    `If no readable text is found, return {"extracted":"","translated":""}.`;
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": env.GEMINI_API_KEY,
+    },
+    body: JSON.stringify({
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: prompt },
+            {
+              inlineData: {
+                mimeType,
+                data: imageBase64,
+              },
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        temperature: 0.1,
+        maxOutputTokens: 1024,
+        responseMimeType: "application/json",
+      },
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+
+  if (!res.ok) {
+    throw new Error(`gemini_vision_http_${res.status}`);
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+  };
+  const raw =
+    data?.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text ?? "")
+      .join("")
+      .trim() ?? "";
+
+  const cleanedJson = raw
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  const parsed = JSON.parse(cleanedJson) as {
+    extracted?: string;
+    translated?: string;
+  };
+  return {
+    extracted: (parsed.extracted ?? "").trim(),
+    translated: (parsed.translated ?? "").trim(),
+  };
+}
+
 async function translateWithSeaLion(
   env: Env,
   text: string,
@@ -312,6 +397,70 @@ export default {
         service: "sakar-api",
         provider: primaryProvider(env),
       });
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/ocr-translate") {
+      // 1. Constant-time App token verification
+      const token = request.headers.get("X-App-Token") ?? "";
+      if (!env.APP_API_TOKEN || !timingSafeEqual(token, env.APP_API_TOKEN)) {
+        return jsonResponse({ error: "unauthorized" }, 401);
+      }
+      const contentType = request.headers.get("Content-Type") ?? "";
+      if (!contentType.toLowerCase().includes("application/json")) {
+        return jsonResponse({ error: "unsupported_media_type" }, 415);
+      }
+      const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      const rateLimit = Number(env.RATE_LIMIT_PER_MIN || "30");
+      if (!checkAndIncrementRateLimit(ip, rateLimit)) {
+        return jsonResponse({ error: "rate_limited" }, 429);
+      }
+      let rawBody: string;
+      try {
+        rawBody = await request.text();
+      } catch {
+        return jsonResponse({ error: "invalid_body" }, 400);
+      }
+      if (rawBody.length > MAX_OCR_BODY_BYTES) {
+        return jsonResponse({ error: "payload_too_large" }, 413);
+      }
+      let payload: OcrTranslateRequest;
+      try {
+        payload = JSON.parse(rawBody) as OcrTranslateRequest;
+      } catch {
+        return jsonResponse({ error: "invalid_json" }, 400);
+      }
+      const from = mapLangCode((payload.from ?? "").trim());
+      const to = mapLangCode((payload.to ?? "").trim());
+      if (!SUPPORTED_LANGS.has(from) || !SUPPORTED_LANGS.has(to)) {
+        return jsonResponse({ error: "unsupported_language" }, 400);
+      }
+      const imageBase64 = (payload.imageBase64 ?? "").trim();
+      if (!imageBase64) {
+        return jsonResponse({ error: "missing_image" }, 400);
+      }
+      const mimeType =
+        payload.mimeType === "image/png" ? "image/png" : "image/jpeg";
+      try {
+        const result = await ocrAndTranslateWithGemini(
+          env,
+          imageBase64,
+          mimeType,
+          from,
+          to
+        );
+        let translated = result.translated;
+        if (to === "my" && translated) {
+          translated = warmBurmese(normalizeMyanmar(translated));
+        }
+        return jsonResponse({
+          extracted: result.extracted,
+          translated,
+          cached: false,
+        });
+      } catch (err) {
+        console.error("Vision OCR failed:", err);
+        return jsonResponse({ error: "upstream_failed" }, 502);
+      }
     }
 
     if (request.method !== "POST" || url.pathname !== "/v1/translate") {
