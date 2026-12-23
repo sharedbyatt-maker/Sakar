@@ -74,7 +74,7 @@ class TranslatorState {
     this.contextMode = TranslateContext.daily,
     this.liveTranscript = const [],
     this.ttsSpeed = 1.0,
-    this.burmeseFontSize = 20.0,
+    this.burmeseFontSize = 18.0,
     this.errorMessage,
     this.lastWasCached = false,
     this.adFreeActive = false,
@@ -170,7 +170,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     final tone = prefs.getString('tone_mode') ?? 'polite';
     final gender = prefs.getString('speaker_gender') ?? 'male';
     final speed = prefs.getDouble('tts_speed') ?? 1.0;
-    final fontSize = prefs.getDouble('my_font_size') ?? 20.0;
+    final fontSize = prefs.getDouble('my_font_size') ?? 18.0;
     state = state.copyWith(
       foreignLang: AppLanguages.byApiCode(langCode),
       autoSpeakForeign: autoSpeak,
@@ -237,7 +237,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
   }
 
   Future<void> adjustBurmeseFontSize(double delta) async {
-    final next = (state.burmeseFontSize + delta).clamp(18.0, 38.0);
+    final next = (state.burmeseFontSize + delta).clamp(14.0, 28.0);
     state = state.copyWith(burmeseFontSize: next);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble('my_font_size', next);

@@ -333,7 +333,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
 
             // 2. Spacious Tonal Translation Cards (No dividers, zero clipping)
             if (_chatView)
@@ -355,7 +355,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                           width: state.activeMic == ActiveMic.foreign ? 1.2 : 0.75,
                         ),
                       ),
-                      padding: const EdgeInsets.fromLTRB(16, 12, 10, 14),
+                      padding: const EdgeInsets.fromLTRB(14, 8, 8, 10),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -415,42 +415,48 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 4),
                           Expanded(
-                            child: SingleChildScrollView(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    state.foreignText.isEmpty
-                                        ? '${state.foreignLang.shortCode} သို့မဟုတ် မြန်မာ စကားပြောပါ…'
-                                        : state.foreignText,
-                                    style: TextStyle(
-                                      fontSize:
-                                          state.foreignText.isEmpty ? 15 : 21,
-                                      height: 1.5,
-                                      fontWeight: state.foreignText.isEmpty
-                                          ? FontWeight.w400
-                                          : FontWeight.w500,
-                                      color: state.foreignText.isEmpty
-                                          ? SakarColors.textMuted
-                                          : SakarColors.textPrimary,
-                                    ),
-                                  ),
-                                  if (state.foreignPronunciation != null &&
-                                      state.foreignPronunciation!.isNotEmpty) ...[
-                                    const SizedBox(height: 8),
+                            child: Scrollbar(
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
                                     Text(
-                                      state.foreignPronunciation!,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        height: 1.4,
-                                        color: SakarColors.jadeTint,
-                                        fontWeight: FontWeight.w500,
+                                      state.foreignText.isEmpty
+                                          ? '${state.foreignLang.shortCode} သို့မဟုတ် မြန်မာ စကားပြောပါ…'
+                                          : state.foreignText,
+                                      style: TextStyle(
+                                        fontSize: state.foreignText.isEmpty
+                                            ? 14.5
+                                            : (state.foreignText.length > 70
+                                                ? 16.0
+                                                : 18.5),
+                                        height: 1.45,
+                                        fontWeight: state.foreignText.isEmpty
+                                            ? FontWeight.w400
+                                            : FontWeight.w500,
+                                        color: state.foreignText.isEmpty
+                                            ? SakarColors.textMuted
+                                            : SakarColors.textPrimary,
                                       ),
                                     ),
+                                    if (state.foreignPronunciation != null &&
+                                        state.foreignPronunciation!
+                                            .isNotEmpty) ...[
+                                      const SizedBox(height: 5),
+                                      Text(
+                                        state.foreignPronunciation!,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          height: 1.4,
+                                          color: SakarColors.jadeTint,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -470,7 +476,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   ),
                 )
               else
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
 
               // Bottom Card: Burmese Hero (#13262D, Warm Gold Subtitle)
               if (!keyboardOpen || _typeDirection == _TypeDirection.myToForeign)
@@ -486,7 +492,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         width: state.activeMic == ActiveMic.myanmar ? 1.2 : 0.75,
                       ),
                     ),
-                    padding: const EdgeInsets.fromLTRB(16, 12, 10, 14),
+                    padding: const EdgeInsets.fromLTRB(14, 8, 8, 10),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -550,24 +556,29 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 4),
                         Expanded(
-                          child: SingleChildScrollView(
-                            child: Text(
-                              state.myanmarText.isEmpty
-                                  ? 'မြန်မာဘာသာပြန် ဒီမှာ ပေါ်ပါမည်\nအောက်က အလယ်ခလုတ်နှိပ်ပြီး အပြန်အလှန် စကားပြောပါ'
-                                  : state.myanmarText,
-                              style: TextStyle(
-                                fontSize: state.myanmarText.isEmpty
-                                    ? 15
-                                    : state.burmeseFontSize.clamp(20.0, 30.0),
-                                height: 1.55,
-                                fontWeight: state.myanmarText.isEmpty
-                                    ? FontWeight.w400
-                                    : FontWeight.w500,
-                                color: state.myanmarText.isEmpty
-                                    ? SakarColors.textMuted
-                                    : SakarColors.amberSubtitle,
+                          child: Scrollbar(
+                            child: SingleChildScrollView(
+                              child: Text(
+                                state.myanmarText.isEmpty
+                                    ? 'မြန်မာဘာသာပြန် ဒီမှာ ပေါ်ပါမည်\nအောက်က အလယ်ခလုတ်နှိပ်ပြီး အပြန်အလှန် စကားပြောပါ'
+                                    : state.myanmarText,
+                                style: TextStyle(
+                                  fontSize: state.myanmarText.isEmpty
+                                      ? 14.5
+                                      : (state.myanmarText.length > 70
+                                              ? (state.burmeseFontSize - 2)
+                                              : state.burmeseFontSize)
+                                          .clamp(14.0, 28.0),
+                                  height: 1.5,
+                                  fontWeight: state.myanmarText.isEmpty
+                                      ? FontWeight.w400
+                                      : FontWeight.w500,
+                                  color: state.myanmarText.isEmpty
+                                      ? SakarColors.textMuted
+                                      : SakarColors.amberSubtitle,
+                                ),
                               ),
                             ),
                           ),
@@ -578,7 +589,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                 ),
             ],
 
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
 
             // 4. Sleek Unified Type/Paste Pill Bar (Single Container, No Box Soup)
             Container(
@@ -660,7 +671,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
               ),
             ),
 
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
 
             // 5. Equal 50/50 Push-to-Talk Mic Buttons (Single LIVE Orb is in the Dock!)
             Row(
@@ -833,7 +844,7 @@ class _MicButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 52,
+      height: 48,
       child: FilledButton.icon(
         style: FilledButton.styleFrom(
           backgroundColor: isRecording
@@ -928,6 +939,8 @@ class _PanelIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IconButton(
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
       visualDensity: VisualDensity.compact,
       tooltip: tooltip,
       icon: Icon(
