@@ -1,9 +1,14 @@
 import { collapseRepetitions, normalizeMyanmar, warmBurmese } from "./burmese";
 
+interface AiBinding {
+  run(model: string, input: Record<string, unknown>): Promise<unknown>;
+}
+
 export interface Env {
   TRANSLATE_CACHE: KVNamespace;
-  AZURE_TRANSLATOR_KEY: string;
-  AZURE_TRANSLATOR_REGION: string;
+  AI: AiBinding;
+  AZURE_TRANSLATOR_KEY?: string;
+  AZURE_TRANSLATOR_REGION?: string;
   APP_API_TOKEN: string;
   MONTHLY_CHAR_LIMIT: string;
   RATE_LIMIT_PER_MIN: string;
@@ -69,6 +74,58 @@ function currentDayStamp(): string {
   return `${y}-${m}-${d}`;
 }
 
+const WORKERS_AI_MODEL = "@cf/meta/m2m100-1.2b";
+
+type Provider = "azure" | "workers-ai";
+
+function activeProvider(env: Env): Provider {
+  return env.AZURE_TRANSLATOR_KEY ? "azure" : "workers-ai";
+}
+
+function toWorkersAiLang(code: string): string {
+  return code === "zh-Hans" ? "zh" : code;
+}
+
+async function translateWithAzure(
+  env: Env,
+  text: string,
+  from: string,
+  to: string
+): Promise<string> {
+  const endpoint = `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+  const headers: Record<string, string> = {
+    "Ocp-Apim-Subscription-Key": env.AZURE_TRANSLATOR_KEY ?? "",
+    "Content-Type": "application/json",
+  };
+  if (env.AZURE_TRANSLATOR_REGION) {
+    headers["Ocp-Apim-Subscription-Region"] = env.AZURE_TRANSLATOR_REGION;
+  }
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers,
+    body: JSON.stringify([{ Text: text }]),
+  });
+  if (!res.ok) throw new Error(`azure_${res.status}`);
+  const data = (await res.json()) as Array<{
+    translations?: Array<{ text?: string }>;
+  }>;
+  return data?.[0]?.translations?.[0]?.text?.trim() ?? "";
+}
+
+async function translateWithWorkersAi(
+  env: Env,
+  text: string,
+  from: string,
+  to: string
+): Promise<string> {
+  const result = (await env.AI.run(WORKERS_AI_MODEL, {
+    text,
+    source_lang: toWorkersAiLang(from),
+    target_lang: toWorkersAiLang(to),
+  })) as { translated_text?: string };
+  return result?.translated_text?.trim() ?? "";
+}
+
 function mapLangCode(code: string): string {
   if (code === "zh" || code === "zh-CN") return "zh-Hans";
   if (code === "jp") return "ja";
@@ -80,7 +137,11 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/health") {
-      return jsonResponse({ ok: true, service: "sakar-api" });
+      return jsonResponse({
+        ok: true,
+        service: "sakar-api",
+        provider: activeProvider(env),
+      });
     }
 
     if (request.method !== "POST" || url.pathname !== "/v1/translate") {
@@ -156,7 +217,8 @@ export default {
 
     // 5. L1 Cloudflare Edge Cache lookup (0 KV reads, 0 Azure quota)
     const hash = await sha256Hex(`${from}|${to}|${cleaned.toLowerCase()}`);
-    const cacheKey = `tr:v1:${hash}`;
+    const provider = activeProvider(env);
+    const cacheKey = `tr:v2:${provider}:${hash}`;
     const edgeCache = caches.default;
     const edgeCacheReq = new Request(`https://cache.sakar.internal/${cacheKey}`);
 
@@ -198,29 +260,27 @@ export default {
       return jsonResponse({ error: "monthly_quota_reached" }, 503);
     }
 
-    // 9. Call Azure Translator F0 API
-    const endpoint = `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
-    const azureRes = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Ocp-Apim-Subscription-Key": env.AZURE_TRANSLATOR_KEY,
-        "Ocp-Apim-Subscription-Region": env.AZURE_TRANSLATOR_REGION,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify([{ Text: cleaned }]),
-    });
-
-    if (!azureRes.ok) {
-      return jsonResponse(
-        { error: "upstream_failed", status: azureRes.status },
-        502
-      );
+    // 9. Translate: Azure Translator F0 (if key configured) -> fallback Workers AI
+    let translated = "";
+    try {
+      translated =
+        provider === "azure"
+          ? await translateWithAzure(env, cleaned, from, to)
+          : await translateWithWorkersAi(env, cleaned, from, to);
+    } catch (err) {
+      if (provider === "azure") {
+        try {
+          translated = await translateWithWorkersAi(env, cleaned, from, to);
+        } catch {
+          return jsonResponse({ error: "upstream_failed" }, 502);
+        }
+      } else {
+        return jsonResponse(
+          { error: "upstream_failed", detail: String(err) },
+          502
+        );
+      }
     }
-
-    const data = (await azureRes.json()) as Array<{
-      translations?: Array<{ text?: string }>;
-    }>;
-    let translated = data?.[0]?.translations?.[0]?.text?.trim() ?? "";
     if (!translated) {
       return jsonResponse({ error: "empty_translation" }, 502);
     }

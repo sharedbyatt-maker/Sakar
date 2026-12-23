@@ -11,3 +11,7 @@ MAX_TEXT_LENGTH = "500"
 [[kv_namespaces]]
 binding = "TRANSLATE_CACHE"
 id = "3f602e14d10d445b9829d2c07871a013"
+
+# Free Cloudflare Workers AI translation (used when no Azure key is configured)
+[ai]
+binding = "AI"

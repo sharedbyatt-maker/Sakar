@@ -39,3 +39,9 @@ app/ios/Runner/GeneratedPluginRegistrant.*
 
 # Raw brand/store zip archives
 Images/
+
+# Local secrets
+*TOKEN*.txt
+*.secret
+.env
+.dev.vars
