@@ -44,6 +44,7 @@ class _UnderstandSheetBodyState extends ConsumerState<_UnderstandSheetBody> {
   UnderstandResult? _result;
   String? _error;
   bool _loading = true;
+  bool _quotaBlocked = false;
 
   @override
   void initState() {
@@ -52,11 +53,22 @@ class _UnderstandSheetBodyState extends ConsumerState<_UnderstandSheetBody> {
   }
 
   Future<void> _load() async {
+    final ads = ref.read(adServiceProvider);
+    if (!await ads.canUseUnderstand()) {
+      if (mounted) {
+        setState(() {
+          _quotaBlocked = true;
+          _loading = false;
+        });
+      }
+      return;
+    }
     try {
       final res = await ref.read(translateApiProvider).understandText(
             text: widget.text,
             context: widget.contextMode,
           );
+      await ads.consumeUnderstandUse();
       if (mounted) {
         setState(() {
           _result = res;
@@ -70,6 +82,30 @@ class _UnderstandSheetBodyState extends ConsumerState<_UnderstandSheetBody> {
           _loading = false;
         });
       }
+    }
+  }
+
+  Future<void> _unlockWithRewardedAd() async {
+    final ads = ref.read(adServiceProvider);
+    final shown = await ads.showRewarded(
+      onEarned: () async {
+        await ads.grantUnderstandUnlock();
+        if (mounted) {
+          setState(() {
+            _quotaBlocked = false;
+            _loading = true;
+            _error = null;
+          });
+          await _load();
+        }
+      },
+    );
+    if (!shown && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('ဗီဒီယိုကြော်ငြာ အဆင်သင့်မဖြစ်သေးပါ — ခဏနေမှ ပြန်စမ်းပါ။'),
+        ),
+      );
     }
   }
 
@@ -108,6 +144,59 @@ class _UnderstandSheetBodyState extends ConsumerState<_UnderstandSheetBody> {
                   padding: EdgeInsets.symmetric(vertical: 32),
                   child: Center(
                     child: CircularProgressIndicator(color: SakarColors.jadeGlow),
+                  ),
+                )
+              else if (_quotaBlocked)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 18),
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.auto_awesome_outlined,
+                        color: SakarColors.jadeGlow,
+                        size: 36,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'ယနေ့ AI ရှင်းပြချက် အခမဲ့ ၃ ခါ ပြည့်သွားပါပြီ',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: SakarColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'ဗီဒီယိုကြော်ငြာ ၁ ခုကြည့်ပြီး ၂ နာရီ အကန့်အသတ်မရှိ အသုံးပြုနိုင်ပါသည်',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.5,
+                          color: SakarColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: SakarColors.sakarJade,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                        ),
+                        onPressed: _unlockWithRewardedAd,
+                        icon: const Icon(Icons.play_circle_outline_rounded),
+                        label: const Text(
+                          'ဗီဒီယိုကြည့်ပြီး ၂ နာရီ ဖွင့်မည်',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
                   ),
                 )
               else if (_error != null)

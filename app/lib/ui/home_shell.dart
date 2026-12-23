@@ -16,7 +16,8 @@ class HomeShell extends ConsumerStatefulWidget {
   ConsumerState<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends ConsumerState<HomeShell> {
+class _HomeShellState extends ConsumerState<HomeShell>
+    with WidgetsBindingObserver {
   // 0: Home, 1: OCR, 2: LIVE (center), 3: Phrasebook, 4: Settings
   int _index = 2;
   BannerAd? _banner;
@@ -25,20 +26,37 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       try {
-        _banner = ref.read(adServiceProvider).createBanner(
+        final width = MediaQuery.of(context).size.width.truncate();
+        final banner = await ref.read(adServiceProvider).createAdaptiveBanner(
+          width: width,
           onLoaded: () {
             if (mounted) setState(() => _bannerLoaded = true);
           },
         );
+        if (!mounted) {
+          banner.dispose();
+          return;
+        }
+        _banner = banner;
       } catch (_) {}
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final liveActive = ref.read(translatorControllerProvider).liveModeActive;
+      ref.read(adServiceProvider).maybeShowAppOpen(isLiveActive: liveActive);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _banner?.dispose();
     super.dispose();
   }

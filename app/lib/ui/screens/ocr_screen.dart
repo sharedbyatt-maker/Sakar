@@ -68,39 +68,77 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
 
     try {
       if (OcrService.usesCloudVision(_sourceLang)) {
-        final bytes = await File(picked.path).readAsBytes();
-        final b64 = base64Encode(bytes);
-        final res = await ref.read(translateApiProvider).translateImage(
-              imageBase64: b64,
-              from: _sourceLang.apiCode,
-              to: _targetLang.apiCode,
+        final ads = ref.read(adServiceProvider);
+        final remaining = await ads.remainingVisionOcrScans();
+        if (remaining <= 0) {
+          if (!mounted) return;
+          setState(() => _isProcessing = false);
+          final optIn = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: SakarColors.burmeseCard,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(
+                  color: SakarColors.subtleBorder,
+                  width: 0.75,
+                ),
+              ),
+              title: const Text(
+                'AI Vision OCR',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: SakarColors.textPrimary,
+                ),
+              ),
+              content: const Text(
+                'ယနေ့ AI Vision OCR အခမဲ့ ၃ ခါ ပြည့်သွားပါပြီ။ ဗီဒီယိုကြော်ငြာ ၁ ခုကြည့်ပြီး +၅ ခါ ထပ်မံရယူနိုင်ပါသည်။',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.5,
+                  color: SakarColors.textSecondary,
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text(
+                    'ပိတ်မည်',
+                    style: TextStyle(color: SakarColors.textSecondary),
+                  ),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: SakarColors.sakarJade,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('ဗီဒီယိုကြည့်ပြီး +၅ ခါ ယူမည်'),
+                ),
+              ],
+            ),
+          );
+          if (optIn != true || !mounted) return;
+          final imagePath = picked.path;
+          final shown = await ads.showRewarded(
+            onEarned: () async {
+              await ads.grantVisionOcrBonus();
+              if (mounted) {
+                await _runVisionOcr(imagePath);
+              }
+            },
+          );
+          if (!shown && mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('ဗီဒီယိုကြော်ငြာ အဆင်သင့်မဖြစ်သေးပါ — ခဏနေမှ ပြန်စမ်းပါ။'),
+              ),
             );
-        if (!mounted) return;
-        _sourceController.text = res.extracted;
-        if (res.extracted.isEmpty && res.translated.isEmpty) {
-          setState(() {
-            _isProcessing = false;
-            _error = 'ဓာတ်ပုံထဲတွင် စာသား မတွေ့ပါ — ပိုမိုကြည်လင်စွာ ပြန်ရိုက်ကြည့်ပါ။';
-          });
+          }
           return;
         }
-        setState(() {
-          _translatedText = res.translated;
-          _fromCache = false;
-          _isProcessing = false;
-        });
-        if (res.translated.isNotEmpty) {
-          await ref.read(localDbProvider).addHistory(
-                HistoryItem(
-                  sourceLang: _sourceLang.apiCode,
-                  targetLang: _targetLang.apiCode,
-                  sourceText: res.extracted,
-                  translatedText: res.translated,
-                  createdAt: DateTime.now().millisecondsSinceEpoch,
-                ),
-              );
-          ref.read(adServiceProvider).recordCompletedTurn(isBusy: false);
-        }
+        await _runVisionOcr(picked.path);
         return;
       }
 
@@ -115,6 +153,64 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
         return;
       }
       await _translateCurrentText();
+    } on TranslateException catch (e) {
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+          _error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+          _error = 'စာသားဖတ်ယူရာတွင် အမှားဖြစ်ပွားပါသည် — ပြန်စမ်းကြည့်ပါ။';
+        });
+      }
+    }
+  }
+
+  Future<void> _runVisionOcr(String imagePath) async {
+    setState(() {
+      _isProcessing = true;
+      _error = null;
+    });
+    try {
+      final ads = ref.read(adServiceProvider);
+      final bytes = await File(imagePath).readAsBytes();
+      final b64 = base64Encode(bytes);
+      final res = await ref.read(translateApiProvider).translateImage(
+            imageBase64: b64,
+            from: _sourceLang.apiCode,
+            to: _targetLang.apiCode,
+          );
+      if (!mounted) return;
+      _sourceController.text = res.extracted;
+      if (res.extracted.isEmpty && res.translated.isEmpty) {
+        setState(() {
+          _isProcessing = false;
+          _error = 'ဓာတ်ပုံထဲတွင် စာသား မတွေ့ပါ — ပိုမိုကြည်လင်စွာ ပြန်ရိုက်ကြည့်ပါ။';
+        });
+        return;
+      }
+      await ads.consumeVisionOcrScan();
+      setState(() {
+        _translatedText = res.translated;
+        _fromCache = false;
+        _isProcessing = false;
+      });
+      if (res.translated.isNotEmpty) {
+        await ref.read(localDbProvider).addHistory(
+              HistoryItem(
+                sourceLang: _sourceLang.apiCode,
+                targetLang: _targetLang.apiCode,
+                sourceText: res.extracted,
+                translatedText: res.translated,
+                createdAt: DateTime.now().millisecondsSinceEpoch,
+              ),
+            );
+        ads.recordCompletedTurn(isBusy: false);
+      }
     } on TranslateException catch (e) {
       if (mounted) {
         setState(() {

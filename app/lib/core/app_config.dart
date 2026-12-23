@@ -18,9 +18,14 @@ class AppConfig {
   );
 
   static const Duration apiTimeout = Duration(seconds: 12);
-  static const int interstitialEveryTurns = 7;
+  static const int interstitialEveryTurns = 6;
   static const Duration interstitialCooldown = Duration(seconds: 90);
+  static const Duration appOpenCooldown = Duration(hours: 4);
   static const Duration rewardedAdFreeDuration = Duration(minutes: 30);
+  static const int dailyFreeVisionOcr = 3;
+  static const int rewardedOcrBonusScans = 5;
+  static const int dailyFreeUnderstand = 3;
+  static const Duration rewardedUnderstandUnlock = Duration(hours: 2);
 
   // Google Official Test Ad Unit IDs (used in debug mode or when USE_TEST_ADS=true).
   static String get bannerAdUnitId {
@@ -43,6 +48,17 @@ class AppConfig {
     return Platform.isIOS
         ? 'ca-app-pub-XXXXXXXXXXXXXXXX/IOS_INTERSTITIAL_ID'
         : 'ca-app-pub-XXXXXXXXXXXXXXXX/ANDROID_INTERSTITIAL_ID';
+  }
+
+  static String get appOpenAdUnitId {
+    if (kDebugMode || useTestAds) {
+      return Platform.isIOS
+          ? 'ca-app-pub-3940256099942544/5575463023'
+          : 'ca-app-pub-3940256099942544/9257395921';
+    }
+    return Platform.isIOS
+        ? 'ca-app-pub-XXXXXXXXXXXXXXXX/IOS_APP_OPEN_ID'
+        : 'ca-app-pub-XXXXXXXXXXXXXXXX/ANDROID_APP_OPEN_ID';
   }
 
   static String get rewardedAdUnitId {
