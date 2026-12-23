@@ -11,229 +11,335 @@ class SettingsScreen extends ConsumerWidget {
     final state = ref.watch(translatorControllerProvider);
     final ctrl = ref.read(translatorControllerProvider.notifier);
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-      children: [
-        const Text(
-          'ဆက်တင်များ',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 14),
-
-        // Auto-speak foreign toggle
-        Card(
-          child: SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 6,
+    return Container(
+      decoration: SakarColors.topGlowBackground,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+        children: [
+          const Text(
+            'ဆက်တင်များ',
+            style: TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.2,
+              color: SakarColors.textPrimary,
             ),
-            activeThumbColor: SakarColors.jadeGlow,
-            title: const Text(
-              'EN/TH/JP/CN အလိုအလျောက် အသံထွက်',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-            ),
-            subtitle: const Padding(
-              padding: EdgeInsets.only(top: 4),
-              child: Text(
-                'မြန်မာလိုပြောပြီးတာနဲ့ နိုင်ငံခြားဘာသာ အသံချက်ချင်းဖွင့်ပေးမည်',
-                style: TextStyle(color: Colors.white60, fontSize: 13),
-              ),
-            ),
-            value: state.autoSpeakForeign,
-            onChanged: ctrl.setAutoSpeak,
           ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 16),
 
-        // Spoken vs Formal Burmese toggle
-        Card(
-          child: SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 6,
+          // Section 1: Voice & Translation (Apple-style grouped card)
+          const _SectionLabel('အသံနှင့် ဘာသာပြန်'),
+          const SizedBox(height: 6),
+          Container(
+            decoration: BoxDecoration(
+              color: SakarColors.slateSurface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: SakarColors.hairlineDark),
             ),
-            activeThumbColor: SakarColors.jadeGlow,
-            title: const Text(
-              'စကားပြောပုံစံ မြန်မာစာ (ပါတယ်)',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-            ),
-            subtitle: const Padding(
-              padding: EdgeInsets.only(top: 4),
-              child: Text(
-                'နေ့စဉ်စကားပြောပုံစံ ပိုမိုသဘာဝကျစေရန် (ပိတ်ထားပါက စာရေးပုံစံ ပါသည်)',
-                style: TextStyle(color: Colors.white60, fontSize: 13),
-              ),
-            ),
-            value: state.spokenBurmese,
-            onChanged: ctrl.setSpokenBurmese,
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // TTS Speed — stacked cleanly so Burmese text never squishes
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.speed_rounded,
-                      color: SakarColors.jadeGlow,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'အသံထွက် အမြန်နှုန်း (TTS)',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: SakarColors.sakarJade.withValues(alpha: 0.25),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '${state.ttsSpeed.toStringAsFixed(2)}x',
-                        style: const TextStyle(
-                          color: SakarColors.jadeGlow,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  ],
+                _ToggleRow(
+                  title: 'အလိုအလျောက် အသံထွက်',
+                  subtitle: 'EN / TH / JP / CN ဘာသာပြန်ပြီးတာနဲ့ အသံဖွင့်မည်',
+                  value: state.autoSpeakForeign,
+                  onChanged: ctrl.setAutoSpeak,
                 ),
-                const SizedBox(height: 12),
-                SegmentedButton<double>(
-                  segments: const [
-                    ButtonSegment(value: 0.75, label: Text('0.75x ဖြည်း')),
-                    ButtonSegment(value: 1.0, label: Text('1.0x ပုံမှန်')),
-                    ButtonSegment(value: 1.15, label: Text('1.15x မြန်')),
-                  ],
-                  selected: {state.ttsSpeed},
-                  onSelectionChanged: (set) => ctrl.setTtsSpeed(set.first),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                _ToggleRow(
+                  title: 'စကားပြောပုံစံ မြန်မာစာ',
+                  subtitle: 'ပါတယ် (ဖွင့်) · ပါသည် (ပိတ်)',
+                  value: state.spokenBurmese,
+                  onChanged: ctrl.setSpokenBurmese,
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Text(
+                            'အသံထွက် အမြန်နှုန်း',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: SakarColors.textPrimary,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${state.ttsSpeed.toStringAsFixed(2)}x',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: SakarColors.jadeGlow,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: SakarColors.obsidianCanvas,
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: SakarColors.hairlineDark),
+                        ),
+                        child: Row(
+                          children: [
+                            _SpeedPill(
+                              label: '0.75x',
+                              selected: state.ttsSpeed == 0.75,
+                              onTap: () => ctrl.setTtsSpeed(0.75),
+                            ),
+                            _SpeedPill(
+                              label: '1.0x',
+                              selected: state.ttsSpeed == 1.0,
+                              onTap: () => ctrl.setTtsSpeed(1.0),
+                            ),
+                            _SpeedPill(
+                              label: '1.15x',
+                              selected: state.ttsSpeed == 1.15,
+                              onTap: () => ctrl.setTtsSpeed(1.15),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 18),
 
-        // Rewarded Ad-Free Card — clean stacked layout
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
+          // Section 2: General & Storage
+          const _SectionLabel('အထွေထွေ'),
+          const SizedBox(height: 6),
+          Container(
+            decoration: BoxDecoration(
+              color: SakarColors.slateSurface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: SakarColors.hairlineDark),
+            ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.workspace_premium_rounded,
-                      color: SakarColors.warmAmber,
-                      size: 22,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        state.adFreeActive
-                            ? 'ကြော်ငြာမပါ Mode ဖွင့်ထားပါသည်'
-                            : 'မိနစ် ၃၀ ကြော်ငြာပိတ်ရန်',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'ဗီဒီယိုကြော်ငြာတစ်ခုကြည့်ပြီး မိနစ် ၃၀ အေးဆေးသုံးနိုင်ပါသည်',
-                  style: TextStyle(color: Colors.white60, fontSize: 13),
-                ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: SakarColors.sakarJade,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    textStyle: const TextStyle(
+                ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  title: Text(
+                    state.adFreeActive
+                        ? 'ကြော်ငြာမပါ Mode ဖွင့်ထားသည်'
+                        : 'မိနစ် ၃၀ ကြော်ငြာပိတ်ရန်',
+                    style: const TextStyle(
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w600,
-                      fontSize: 14,
+                      color: SakarColors.textPrimary,
                     ),
                   ),
-                  onPressed: state.adFreeActive
-                      ? null
-                      : () async {
-                          final shown = await ctrl.activateRewardedAdFree();
-                          if (!shown && context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'ကြော်ငြာ အဆင်သင့်မဖြစ်သေးပါ — ခဏနေမှ ပြန်နှိပ်ပါ။',
+                  subtitle: const Text(
+                    'ဗီဒီယိုကြော်ငြာ ၁ ခုကြည့်ပြီး မိနစ် ၃၀ ပိတ်နိုင်သည်',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: SakarColors.textSecondary,
+                    ),
+                  ),
+                  trailing: TextButton(
+                    onPressed: state.adFreeActive
+                        ? null
+                        : () async {
+                            final shown = await ctrl.activateRewardedAdFree();
+                            if (!shown && context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'ကြော်ငြာ အဆင်သင့်မဖြစ်သေးပါ — ခဏနေမှ ပြန်နှိပ်ပါ။',
+                                  ),
                                 ),
-                              ),
-                            );
-                          }
-                        },
-                  icon: const Icon(Icons.play_circle_outline_rounded, size: 20),
-                  label: Text(state.adFreeActive ? 'ဖွင့်ထားပြီး' : 'ကြော်ငြာကြည့်ပြီး ဖွင့်မည်'),
+                              );
+                            }
+                          },
+                    child: Text(
+                      state.adFreeActive ? 'ဖွင့်ပြီး' : 'ဖွင့်မည်',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: SakarColors.jadeGlow,
+                      ),
+                    ),
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  title: const Text(
+                    'ဘာသာပြန် Cache ရှင်းလင်းရန်',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: SakarColors.textPrimary,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'ဖုန်းထဲသိမ်းထားသော cache များကို ဖျက်မည်',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: SakarColors.textSecondary,
+                    ),
+                  ),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      await ref.read(localDbProvider).clearCache();
+                      ref.read(translateApiProvider).clearMemoryCache();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Cache ရှင်းလင်းပြီးပါပြီ'),
+                          ),
+                        );
+                      }
+                    },
+                    child: const Text(
+                      'ရှင်းမည်',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: SakarColors.textSecondary,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
-        ),
-        const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+}
 
-        // Local Cache Management
-        Card(
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 6,
+class _SectionLabel extends StatelessWidget {
+  final String text;
+  const _SectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.3,
+          color: SakarColors.textSecondary,
+        ),
+      ),
+    );
+  }
+}
+
+class _ToggleRow extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _ToggleRow({
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: SakarColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: SakarColors.textSecondary,
+                  ),
+                ),
+              ],
             ),
-            leading: const Icon(
-              Icons.cleaning_services_outlined,
-              color: SakarColors.jadeTint,
+          ),
+          Transform.scale(
+            scale: 0.82,
+            child: Switch(
+              value: value,
+              activeThumbColor: SakarColors.jadeGlow,
+              onChanged: onChanged,
             ),
-            title: const Text(
-              'ဘာသာပြန် Cache ရှင်းလင်းရန်',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-            ),
-            subtitle: const Text(
-              'ဖုန်းထဲသိမ်းထားသော ဘာသာပြန် cache များကို ဖျက်မည်',
-              style: TextStyle(color: Colors.white60, fontSize: 12),
-            ),
-            trailing: TextButton(
-              onPressed: () async {
-                await ref.read(localDbProvider).clearCache();
-                ref.read(translateApiProvider).clearMemoryCache();
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Cache ရှင်းလင်းပြီးပါပြီ')),
-                  );
-                }
-              },
-              child: const Text('ရှင်းမည်'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SpeedPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SpeedPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? SakarColors.slateElevated : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: selected
+                ? Border.all(color: SakarColors.jadeGlow.withValues(alpha: 0.5))
+                : null,
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color:
+                  selected ? SakarColors.jadeGlow : SakarColors.textSecondary,
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }

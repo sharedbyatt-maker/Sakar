@@ -100,21 +100,45 @@ class _PhrasebookScreenState extends ConsumerState<PhrasebookScreen> {
 
         return DefaultTabController(
           length: categories.length,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Row(
-                  children: [
-                    const Text(
-                      'အသုံးများသော စကားစုများ',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                    ),
-                    const Spacer(),
-                    Chip(label: Text('${foreignLang.flag} ${foreignLang.shortCode}')),
-                  ],
+          child: Container(
+            decoration: SakarColors.topGlowBackground,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  child: Row(
+                    children: [
+                      const Text(
+                        'အသုံးများသော စကားစုများ',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: SakarColors.textPrimary,
+                        ),
+                      ),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: SakarColors.slateSurface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: SakarColors.hairlineDark),
+                        ),
+                        child: Text(
+                          foreignLang.shortCode,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: SakarColors.jadeGlow,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
                 child: TextField(
@@ -175,6 +199,7 @@ class _PhrasebookScreenState extends ConsumerState<PhrasebookScreen> {
                 ),
               ],
             ],
+          ),
           ),
         );
       },
