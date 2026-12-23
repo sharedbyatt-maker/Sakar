@@ -10,6 +10,7 @@ import '../../data/local_db.dart';
 import '../../data/translate_api.dart';
 import '../../services/ocr_service.dart';
 import '../../state/translator_controller.dart';
+import '../widgets/understand_sheet.dart';
 
 class OcrScreen extends ConsumerStatefulWidget {
   const OcrScreen({super.key});
@@ -463,6 +464,21 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                               ),
                             ),
                           ),
+                        IconButton(
+                          tooltip: 'AI ရှင်းပြပေးပါ',
+                          icon: const Icon(
+                            Icons.lightbulb_outline_rounded,
+                            size: 20,
+                            color: SakarColors.warmAmber,
+                          ),
+                          onPressed: () => showUnderstandSheet(
+                            context,
+                            ref,
+                            text: _sourceController.text.trim().isNotEmpty
+                                ? _sourceController.text.trim()
+                                : _translatedText,
+                          ),
+                        ),
                         IconButton(
                           tooltip: 'ကူးယူမယ်',
                           icon: const Icon(Icons.copy_outlined, size: 20),

@@ -61,29 +61,33 @@ class VoiceService {
     void Function(String status)? onStatus,
     Duration pauseFor = const Duration(seconds: 2),
   }) async {
-    final ready = await ensureReady();
-    if (!ready) return false;
+    try {
+      final ready = await ensureReady();
+      if (!ready) return false;
 
-    // Prevent speaker audio from echoing into the microphone.
-    await _tts.stop();
-    if (onStatus != null) {
-      _stt.statusListener = onStatus;
+      // Prevent speaker audio from echoing into the microphone.
+      await _tts.stop();
+      if (onStatus != null) {
+        _stt.statusListener = onStatus;
+      }
+
+      await _stt.listen(
+        localeId: language.asrLocale,
+        listenOptions: SpeechListenOptions(
+          partialResults: true,
+          cancelOnError: true,
+          listenMode: ListenMode.dictation,
+        ),
+        listenFor: const Duration(seconds: 30),
+        pauseFor: pauseFor,
+        onResult: (result) {
+          onResult(result.recognizedWords, result.finalResult);
+        },
+      );
+      return true;
+    } catch (_) {
+      return false;
     }
-
-    await _stt.listen(
-      localeId: language.asrLocale,
-      listenOptions: SpeechListenOptions(
-        partialResults: true,
-        cancelOnError: true,
-        listenMode: ListenMode.dictation,
-      ),
-      listenFor: const Duration(seconds: 30),
-      pauseFor: pauseFor,
-      onResult: (result) {
-        onResult(result.recognizedWords, result.finalResult);
-      },
-    );
-    return true;
   }
 
   Future<void> stopListening() async {

@@ -29,6 +29,22 @@ class OcrTranslateResult {
   });
 }
 
+class UnderstandResult {
+  final String summary;
+  final List<String> actions;
+  final String deadline;
+  final List<String> warnings;
+  final String disclaimer;
+
+  const UnderstandResult({
+    required this.summary,
+    required this.actions,
+    required this.deadline,
+    required this.warnings,
+    required this.disclaimer,
+  });
+}
+
 class TranslateException implements Exception {
   final String message;
   const TranslateException(this.message);
@@ -71,7 +87,10 @@ class TranslateApi {
     required String from,
     required String to,
     String context = 'daily',
+    String tone = 'polite',
+    String speakerGender = 'male',
     bool includePronunciation = false,
+    List<Map<String, String>> recentTurns = const [],
   }) async {
     final cleaned = BurmeseText.collapseRepetitions(
       BurmeseText.normalizeMyanmar(text),
@@ -84,7 +103,7 @@ class TranslateApi {
     }
 
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
-    final key = _cacheKey('$from:$context:$pronFlag', to, cleaned);
+    final key = _cacheKey('$from:$context:$tone:$speakerGender:$pronFlag', to, cleaned);
 
     // 1. L1 In-memory LRU cache (0 ms, 0 disk, 0 network)
     final memHit = _memoryCache.remove(key);
@@ -105,7 +124,10 @@ class TranslateApi {
       from: from,
       to: to,
       context: context,
+      tone: tone,
+      speakerGender: speakerGender,
       includePronunciation: includePronunciation,
+      recentTurns: recentTurns,
     );
     _inFlight[key] = future;
     try {
@@ -136,10 +158,13 @@ class TranslateApi {
     required String from,
     required String to,
     required String context,
+    required String tone,
+    required String speakerGender,
     required bool includePronunciation,
+    required List<Map<String, String>> recentTurns,
   }) async {
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
-    final dbFromKey = '$from:$context:$pronFlag';
+    final dbFromKey = '$from:$context:$tone:$speakerGender:$pronFlag';
 
     // 3. L2 Local SQLite cache (0 network, $0 quota)
     final localHit = await _db.getCached(dbFromKey, to, cleaned);
@@ -164,7 +189,10 @@ class TranslateApi {
               'from': from,
               'to': to,
               'context': context,
+              'tone': tone,
+              'speakerGender': speakerGender,
               'includePronunciation': includePronunciation,
+              if (recentTurns.isNotEmpty) 'recentTurns': recentTurns,
             }),
           )
           .timeout(AppConfig.apiTimeout);
@@ -278,5 +306,50 @@ class TranslateApi {
       );
     }
     return OcrTranslateResult(extracted: extracted, translated: translated);
+  }
+
+  /// AI Understand Mode: explains what a message/document means, actions, deadline, warnings.
+  Future<UnderstandResult> understandText({
+    required String text,
+    String context = 'daily',
+  }) async {
+    final uri = Uri.parse('${AppConfig.workerBaseUrl}/v1/understand');
+    final http.Response response;
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'X-App-Token': AppConfig.appApiToken,
+            },
+            body: jsonEncode({
+              'text': text.trim(),
+              'context': context,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+    } catch (_) {
+      throw const TranslateException(
+        'အင်တာနက်ချိတ်ဆက်မှု မရပါ — ကွန်ရက်ပြန်စစ်ပါ။',
+      );
+    }
+
+    if (response.statusCode != 200) {
+      throw TranslateException('ရှင်းပြချက် မရပါ (HTTP ${response.statusCode})');
+    }
+
+    final map = jsonDecode(response.body) as Map<String, dynamic>;
+    return UnderstandResult(
+      summary: (map['summary'] as String? ?? '').trim(),
+      actions: (map['actions'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      deadline: (map['deadline'] as String? ?? '').trim(),
+      warnings: (map['warnings'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      disclaimer: (map['disclaimer'] as String? ?? '').trim(),
+    );
   }
 }

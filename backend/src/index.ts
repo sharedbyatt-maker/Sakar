@@ -51,7 +51,15 @@ interface TranslateRequest {
   from?: string;
   to?: string;
   context?: string;
+  tone?: string;
+  speakerGender?: string;
   includePronunciation?: boolean;
+  recentTurns?: Array<{ source?: string; translated?: string }>;
+}
+
+interface UnderstandRequest {
+  text?: string;
+  context?: string;
 }
 
 interface OcrTranslateRequest {
@@ -167,19 +175,130 @@ function contextInstruction(context: string): string {
   }
 }
 
+function toneInstruction(tone: string, speakerGender: string, to: string): string {
+  const isCasual = tone === "casual";
+  if (to === "th") {
+    if (isCasual) {
+      return "Use friendly, casual Thai suitable for friends or peers.";
+    }
+    const particle = speakerGender === "female" ? "ค่ะ (female polite particle)" : "ครับ (male polite particle)";
+    return `Use polite, respectful Thai suitable for elders, bosses, or customers, ending naturally with ${particle}.`;
+  }
+  if (to === "ja") {
+    return isCasual
+      ? "Use friendly, casual Japanese (タメ口) suitable for close friends."
+      : "Use polite Japanese (です/ます or 敬語) suitable for workplaces, bosses, and strangers.";
+  }
+  return isCasual
+    ? "Use friendly, casual everyday spoken tone."
+    : "Use polite, respectful tone suitable for bosses, elders, or formal situations.";
+}
+
+async function understandWithGemini(
+  env: Env,
+  text: string,
+  context: string
+): Promise<{
+  summary: string;
+  actions: string[];
+  deadline: string;
+  warnings: string[];
+  disclaimer: string;
+}> {
+  if (!env.GEMINI_API_KEY) {
+    throw new Error("gemini_key_missing");
+  }
+  const model = (env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const prompt =
+    `You are Sakar, a helpful AI communication assistant for Myanmar users. ` +
+    `Analyze the following message/document (context: ${context}) and explain it clearly in natural, easy-to-understand spoken Burmese (Myanmar). ` +
+    `Return ONLY valid JSON with no markdown fences in this exact schema: ` +
+    `{"summary":"...","actions":["..."],"deadline":"...","warnings":["..."],"disclaimer":"..."}. ` +
+    `Rules: "summary" = 1-2 sentence plain Burmese summary of what it means; "actions" = list of concrete things the user needs to do (empty array if none); ` +
+    `"deadline" = any date/time/deadline mentioned in Burmese (or "" if none); "warnings" = important cautions, fees, rules, or risks (empty array if none); ` +
+    `"disclaimer" = if medical or legal/contract/immigration related, include a brief Burmese safety note advising to verify with a doctor/lawyer/official, otherwise "".\n\nText:\n${text}`;
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": env.GEMINI_API_KEY,
+    },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: 1024,
+        responseMimeType: "application/json",
+      },
+    }),
+    signal: AbortSignal.timeout(12000),
+  });
+
+  if (!res.ok) {
+    throw new Error(`gemini_understand_http_${res.status}`);
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const raw =
+    data?.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text ?? "")
+      .join("")
+      .trim() ?? "";
+  const cleanedJson = raw
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  const parsed = JSON.parse(cleanedJson) as {
+    summary?: string;
+    actions?: string[];
+    deadline?: string;
+    warnings?: string[];
+    disclaimer?: string;
+  };
+  return {
+    summary: warmBurmese(normalizeMyanmar((parsed.summary ?? "").trim())),
+    actions: Array.isArray(parsed.actions)
+      ? parsed.actions.map((a) => warmBurmese(normalizeMyanmar(String(a).trim()))).filter(Boolean)
+      : [],
+    deadline: (parsed.deadline ?? "").trim(),
+    warnings: Array.isArray(parsed.warnings)
+      ? parsed.warnings.map((w) => warmBurmese(normalizeMyanmar(String(w).trim()))).filter(Boolean)
+      : [],
+    disclaimer: (parsed.disclaimer ?? "").trim(),
+  };
+}
+
 async function translateWithGemini(
   env: Env,
   text: string,
   from: string,
   to: string,
   context: string,
-  includePronunciation: boolean
+  tone: string,
+  speakerGender: string,
+  includePronunciation: boolean,
+  recentTurns: Array<{ source?: string; translated?: string }>
 ): Promise<{ translated: string; pronunciation?: string; detectedLang?: string }> {
   const model = (env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const ctxRule = contextInstruction(context);
+  const toneRule = toneInstruction(tone, speakerGender, to);
   const fromDesc = from === "auto" ? "the detected language" : (LANG_NAMES[from] ?? from);
   const toDesc = LANG_NAMES[to] ?? to;
+  const historyBlock =
+    recentTurns.length > 0
+      ? `Recent conversation context (for continuity only, do NOT translate these):\n` +
+        recentTurns
+          .slice(-3)
+          .map((t) => `- ${t.source ?? ""} => ${t.translated ?? ""}`)
+          .join("\n") +
+        `\n\n`
+      : "";
 
   if (includePronunciation || from === "auto") {
     const pronRule =
@@ -187,7 +306,8 @@ async function translateWithGemini(
         ? `Also provide a short, easy-to-read pronunciation guide for the translated ${toDesc} text in Burmese phonetic spelling plus romanization (e.g. "ဆဘိုင်းဒီးမိုင်း · Sa-bai-dee mai").`
         : `Set "pronunciation" to "".`;
     const userPrompt =
-      `${ctxRule} Translate from ${fromDesc} to ${toDesc}. ${pronRule} ` +
+      `${ctxRule} ${toneRule}\n${historyBlock}` +
+      `Translate from ${fromDesc} to ${toDesc}. ${pronRule} ` +
       `Return ONLY valid JSON with no markdown fences: {"translated":"...","pronunciation":"...","detectedLang":"my|en|th|ja|zh-Hans"}.\nText:\n${text}`;
 
     const res = await fetch(endpoint, {
@@ -246,7 +366,7 @@ async function translateWithGemini(
     };
   }
 
-  const userPrompt = `${ctxRule} Translate from ${fromDesc} to ${toDesc}:\n${text}`;
+  const userPrompt = `${ctxRule} ${toneRule}\n${historyBlock}Translate from ${fromDesc} to ${toDesc}:\n${text}`;
 
   const res = await fetch(endpoint, {
     method: "POST",
@@ -439,7 +559,10 @@ async function runTranslationChain(
   from: string,
   to: string,
   context: string,
-  includePronunciation: boolean
+  tone: string,
+  speakerGender: string,
+  includePronunciation: boolean,
+  recentTurns: Array<{ source?: string; translated?: string }>
 ): Promise<{
   translated: string;
   pronunciation?: string;
@@ -464,7 +587,10 @@ async function runTranslationChain(
           from,
           to,
           context,
-          includePronunciation
+          tone,
+          speakerGender,
+          includePronunciation,
+          recentTurns
         );
         if (res.translated) {
           return { ...res, provider };
@@ -573,6 +699,52 @@ export default {
       }
     }
 
+    if (request.method === "POST" && url.pathname === "/v1/understand") {
+      const token = request.headers.get("X-App-Token") ?? "";
+      if (!env.APP_API_TOKEN || !timingSafeEqual(token, env.APP_API_TOKEN)) {
+        return jsonResponse({ error: "unauthorized" }, 401);
+      }
+      const contentType = request.headers.get("Content-Type") ?? "";
+      if (!contentType.toLowerCase().includes("application/json")) {
+        return jsonResponse({ error: "unsupported_media_type" }, 415);
+      }
+      const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      const rateLimit = Number(env.RATE_LIMIT_PER_MIN || "30");
+      if (!checkAndIncrementRateLimit(ip, rateLimit)) {
+        return jsonResponse({ error: "rate_limited" }, 429);
+      }
+      let rawBody: string;
+      try {
+        rawBody = await request.text();
+      } catch {
+        return jsonResponse({ error: "invalid_body" }, 400);
+      }
+      if (rawBody.length > MAX_BODY_BYTES) {
+        return jsonResponse({ error: "payload_too_large" }, 413);
+      }
+      let payload: UnderstandRequest;
+      try {
+        payload = JSON.parse(rawBody) as UnderstandRequest;
+      } catch {
+        return jsonResponse({ error: "invalid_json" }, 400);
+      }
+      const cleaned = normalizeMyanmar((payload.text ?? "").trim());
+      if (!cleaned) {
+        return jsonResponse({ error: "missing_text" }, 400);
+      }
+      const context =
+        payload.context === "medical" || payload.context === "work"
+          ? payload.context
+          : "daily";
+      try {
+        const result = await understandWithGemini(env, cleaned, context);
+        return jsonResponse(result);
+      } catch (err) {
+        console.error("Understand failed:", err);
+        return jsonResponse({ error: "upstream_failed" }, 502);
+      }
+    }
+
     if (request.method !== "POST" || url.pathname !== "/v1/translate") {
       return jsonResponse({ error: "not_found" }, 404);
     }
@@ -629,7 +801,12 @@ export default {
       payload.context === "medical" || payload.context === "work"
         ? payload.context
         : "daily";
+    const tone = payload.tone === "casual" ? "casual" : "polite";
+    const speakerGender = payload.speakerGender === "female" ? "female" : "male";
     const includePronunciation = payload.includePronunciation === true;
+    const recentTurns = Array.isArray(payload.recentTurns)
+      ? payload.recentTurns.slice(-3)
+      : [];
 
     const maxLen = Number(env.MAX_TEXT_LENGTH || "2000");
     const cleaned = collapseRepetitions(normalizeMyanmar(payload.text ?? ""));
@@ -645,7 +822,9 @@ export default {
 
     // 5. L1 Cloudflare Edge Cache lookup (0 KV reads, 0 KV writes)
     const pronFlag = includePronunciation && to !== "my" ? "p1" : "p0";
-    const hash = await sha256Hex(`${from}|${to}|${context}|${pronFlag}|${cleaned.toLowerCase()}`);
+    const hash = await sha256Hex(
+      `${from}|${to}|${context}|${tone}|${speakerGender}|${pronFlag}|${cleaned.toLowerCase()}`
+    );
     const preferred = primaryProvider(env);
     const preferredKey = `tr:v4:${preferred}:${hash}`;
     const edgeCache = caches.default;
@@ -709,7 +888,10 @@ export default {
         from,
         to,
         context,
-        includePronunciation
+        tone,
+        speakerGender,
+        includePronunciation,
+        recentTurns
       );
       translated = result.translated;
       pronunciation = result.pronunciation;

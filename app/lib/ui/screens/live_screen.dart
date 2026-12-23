@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/languages.dart';
 import '../../core/sakar_theme.dart';
 import '../../state/translator_controller.dart';
+import '../widgets/understand_sheet.dart';
 import 'fullscreen_card.dart';
 
 enum _TypeDirection { myToForeign, foreignToMy, autoToMy }
@@ -142,43 +143,88 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
           ),
           const SizedBox(height: 6),
 
-          // Context Mode Strip (Daily / Medical / Work)
+          // Context Mode Strip (Daily / Medical / Work) + Tone & Gender Guard
           Row(
-            children: TranslateContext.values.map((ctx) {
-              final selected = state.contextMode == ctx;
-              return Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: GestureDetector(
-                    onTap: () => ctrl.setContextMode(ctx),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? SakarColors.sakarJade.withValues(alpha: 0.25)
-                            : SakarColors.slateSurface,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
+            children: [
+              ...TranslateContext.values.map((ctx) {
+                final selected = state.contextMode == ctx;
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: GestureDetector(
+                      onTap: () => ctrl.setContextMode(ctx),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        decoration: BoxDecoration(
                           color: selected
-                              ? SakarColors.jadeGlow
-                              : SakarColors.hairlineDark,
+                              ? SakarColors.sakarJade.withValues(alpha: 0.25)
+                              : SakarColors.slateSurface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: selected
+                                ? SakarColors.jadeGlow
+                                : SakarColors.hairlineDark,
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        ctx.label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                          color: selected ? SakarColors.jadeGlow : Colors.white60,
+                        child: Text(
+                          ctx.label,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w500,
+                            color: selected ? SakarColors.jadeGlow : Colors.white60,
+                          ),
                         ),
                       ),
                     ),
                   ),
+                );
+              }),
+              // Tone toggle (Polite vs Casual)
+              GestureDetector(
+                onTap: ctrl.toggleToneMode,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: SakarColors.slateElevated,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: SakarColors.hairlineDark),
+                  ),
+                  child: Text(
+                    state.toneMode == 'polite' ? '🙏 ယဉ်ကျေး' : '😊 ရင်းနှီး',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: SakarColors.amberSubtitle,
+                    ),
+                  ),
                 ),
-              );
-            }).toList(),
+              ),
+              if (state.foreignLang.apiCode == 'th' &&
+                  state.toneMode == 'polite') ...[
+                const SizedBox(width: 4),
+                GestureDetector(
+                  onTap: ctrl.toggleSpeakerGender,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: SakarColors.bridgeCobalt.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: SakarColors.cobaltGlow),
+                    ),
+                    child: Text(
+                      state.speakerGender == 'male' ? 'ครับ' : 'ค่ะ',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: SakarColors.cobaltGlow,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
           const SizedBox(height: 8),
 
@@ -227,6 +273,23 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                             ),
                           ),
                           const Spacer(),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: 'AI ရှင်းပြချက် (Understand)',
+                            icon: const Icon(
+                              Icons.lightbulb_outline_rounded,
+                              size: 19,
+                              color: SakarColors.warmAmber,
+                            ),
+                            onPressed: state.foreignText.isEmpty
+                                ? null
+                                : () => showUnderstandSheet(
+                                      context,
+                                      ref,
+                                      text: state.foreignText,
+                                      contextMode: state.contextMode.apiValue,
+                                    ),
+                          ),
                           IconButton(
                             visualDensity: VisualDensity.compact,
                             tooltip: '0.75x ဖြည်းဖြည်းဖတ်ရန်',

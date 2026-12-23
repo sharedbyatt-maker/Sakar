@@ -48,6 +48,8 @@ class TranslatorState {
   final bool flipTopPanel;
   final bool autoSpeakForeign;
   final bool spokenBurmese;
+  final String toneMode; // 'polite' | 'casual'
+  final String speakerGender; // 'male' | 'female'
   final TranslateContext contextMode;
   final List<ConversationTurn> liveTranscript;
   final double ttsSpeed;
@@ -67,6 +69,8 @@ class TranslatorState {
     this.flipTopPanel = false,
     this.autoSpeakForeign = true,
     this.spokenBurmese = true,
+    this.toneMode = 'polite',
+    this.speakerGender = 'male',
     this.contextMode = TranslateContext.daily,
     this.liveTranscript = const [],
     this.ttsSpeed = 1.0,
@@ -88,6 +92,8 @@ class TranslatorState {
     bool? flipTopPanel,
     bool? autoSpeakForeign,
     bool? spokenBurmese,
+    String? toneMode,
+    String? speakerGender,
     TranslateContext? contextMode,
     List<ConversationTurn>? liveTranscript,
     double? ttsSpeed,
@@ -110,6 +116,8 @@ class TranslatorState {
       flipTopPanel: flipTopPanel ?? this.flipTopPanel,
       autoSpeakForeign: autoSpeakForeign ?? this.autoSpeakForeign,
       spokenBurmese: spokenBurmese ?? this.spokenBurmese,
+      toneMode: toneMode ?? this.toneMode,
+      speakerGender: speakerGender ?? this.speakerGender,
       contextMode: contextMode ?? this.contextMode,
       liveTranscript: liveTranscript ?? this.liveTranscript,
       ttsSpeed: ttsSpeed ?? this.ttsSpeed,
@@ -159,12 +167,16 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     final langCode = prefs.getString('foreign_lang') ?? 'th';
     final autoSpeak = prefs.getBool('auto_speak') ?? true;
     final spokenMy = prefs.getBool('spoken_burmese') ?? true;
+    final tone = prefs.getString('tone_mode') ?? 'polite';
+    final gender = prefs.getString('speaker_gender') ?? 'male';
     final speed = prefs.getDouble('tts_speed') ?? 1.0;
     final fontSize = prefs.getDouble('my_font_size') ?? 26.0;
     state = state.copyWith(
       foreignLang: AppLanguages.byApiCode(langCode),
       autoSpeakForeign: autoSpeak,
       spokenBurmese: spokenMy,
+      toneMode: tone,
+      speakerGender: gender,
       ttsSpeed: speed,
       burmeseFontSize: fontSize,
     );
@@ -182,6 +194,20 @@ class TranslatorController extends StateNotifier<TranslatorState> {
 
   void setContextMode(TranslateContext mode) {
     state = state.copyWith(contextMode: mode);
+  }
+
+  Future<void> toggleToneMode() async {
+    final next = state.toneMode == 'polite' ? 'casual' : 'polite';
+    state = state.copyWith(toneMode: next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('tone_mode', next);
+  }
+
+  Future<void> toggleSpeakerGender() async {
+    final next = state.speakerGender == 'male' ? 'female' : 'male';
+    state = state.copyWith(speakerGender: next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('speaker_gender', next);
   }
 
   void clearTranscript() {
@@ -313,12 +339,20 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     );
 
     try {
+      final recent = state.liveTranscript
+          .skip(state.liveTranscript.length > 3 ? state.liveTranscript.length - 3 : 0)
+          .map((t) => {'source': t.sourceText, 'translated': t.translatedText})
+          .toList();
+
       final result = await api.translate(
         text: trimmed,
         from: srcCode,
         to: dst.apiCode,
         context: state.contextMode.apiValue,
+        tone: state.toneMode,
+        speakerGender: state.speakerGender,
         includePronunciation: fromMyanmar,
+        recentTurns: recent,
       );
 
       final turn = ConversationTurn(
