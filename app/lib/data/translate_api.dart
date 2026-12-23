@@ -8,8 +8,15 @@ import 'local_db.dart';
 class TranslateResult {
   final String text;
   final bool fromCache;
+  final String? pronunciation;
+  final String? detectedLang;
 
-  const TranslateResult({required this.text, required this.fromCache});
+  const TranslateResult({
+    required this.text,
+    required this.fromCache,
+    this.pronunciation,
+    this.detectedLang,
+  });
 }
 
 class OcrTranslateResult {
@@ -63,6 +70,8 @@ class TranslateApi {
     required String text,
     required String from,
     required String to,
+    String context = 'daily',
+    bool includePronunciation = false,
   }) async {
     final cleaned = BurmeseText.collapseRepetitions(
       BurmeseText.normalizeMyanmar(text),
@@ -74,13 +83,14 @@ class TranslateApi {
       return TranslateResult(text: cleaned, fromCache: true);
     }
 
-    final key = _cacheKey(from, to, cleaned);
+    final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
+    final key = _cacheKey('$from:$context:$pronFlag', to, cleaned);
 
     // 1. L1 In-memory LRU cache (0 ms, 0 disk, 0 network)
     final memHit = _memoryCache.remove(key);
     if (memHit != null && memHit.isNotEmpty) {
       _memoryCache[key] = memHit;
-      return TranslateResult(text: memHit, fromCache: true);
+      return _decodeCached(memHit);
     }
 
     // 2. Deduplicate identical in-flight network requests
@@ -94,6 +104,8 @@ class TranslateApi {
       cleaned: cleaned,
       from: from,
       to: to,
+      context: context,
+      includePronunciation: includePronunciation,
     );
     _inFlight[key] = future;
     try {
@@ -103,20 +115,40 @@ class TranslateApi {
     }
   }
 
+  TranslateResult _decodeCached(String raw) {
+    if (raw.startsWith('{')) {
+      try {
+        final m = jsonDecode(raw) as Map<String, dynamic>;
+        return TranslateResult(
+          text: (m['t'] as String? ?? '').trim(),
+          pronunciation: m['p'] as String?,
+          detectedLang: m['d'] as String?,
+          fromCache: true,
+        );
+      } catch (_) {}
+    }
+    return TranslateResult(text: raw, fromCache: true);
+  }
+
   Future<TranslateResult> _translateUncached({
     required String key,
     required String cleaned,
     required String from,
     required String to,
+    required String context,
+    required bool includePronunciation,
   }) async {
+    final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
+    final dbFromKey = '$from:$context:$pronFlag';
+
     // 3. L2 Local SQLite cache (0 network, $0 quota)
-    final localHit = await _db.getCached(from, to, cleaned);
+    final localHit = await _db.getCached(dbFromKey, to, cleaned);
     if (localHit != null && localHit.isNotEmpty) {
       _rememberInMemory(key, localHit);
-      return TranslateResult(text: localHit, fromCache: true);
+      return _decodeCached(localHit);
     }
 
-    // 4. Cloudflare Worker edge proxy -> Edge/KV cache -> Azure Translator F0
+    // 4. Cloudflare Worker edge proxy -> Edge/KV cache -> Gemini / SEA-LION
     final uri = Uri.parse('${AppConfig.workerBaseUrl}/v1/translate');
     final http.Response response;
     try {
@@ -131,6 +163,8 @@ class TranslateApi {
               'text': cleaned,
               'from': from,
               'to': to,
+              'context': context,
+              'includePronunciation': includePronunciation,
             }),
           )
           .timeout(AppConfig.apiTimeout);
@@ -161,6 +195,8 @@ class TranslateApi {
 
     final map = jsonDecode(response.body) as Map<String, dynamic>;
     var translated = (map['translated'] as String? ?? '').trim();
+    final pronunciation = (map['pronunciation'] as String?)?.trim();
+    final detectedLang = (map['detectedLang'] as String?)?.trim();
     if (to == 'my') {
       translated = BurmeseText.warmBurmese(
         BurmeseText.normalizeMyanmar(translated),
@@ -168,11 +204,22 @@ class TranslateApi {
     }
 
     if (translated.isNotEmpty) {
-      _rememberInMemory(key, translated);
-      await _db.putCached(from, to, cleaned, translated);
+      final encoded = jsonEncode({
+        't': translated,
+        if (pronunciation != null && pronunciation.isNotEmpty) 'p': pronunciation,
+        if (detectedLang != null && detectedLang.isNotEmpty) 'd': detectedLang,
+      });
+      _rememberInMemory(key, encoded);
+      await _db.putCached(dbFromKey, to, cleaned, encoded);
     }
     return TranslateResult(
       text: translated,
+      pronunciation: (pronunciation != null && pronunciation.isNotEmpty)
+          ? pronunciation
+          : null,
+      detectedLang: (detectedLang != null && detectedLang.isNotEmpty)
+          ? detectedLang
+          : null,
       fromCache: map['cached'] == true,
     );
   }

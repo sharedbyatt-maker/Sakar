@@ -50,6 +50,8 @@ interface TranslateRequest {
   text?: string;
   from?: string;
   to?: string;
+  context?: string;
+  includePronunciation?: boolean;
 }
 
 interface OcrTranslateRequest {
@@ -154,15 +156,97 @@ function stripOuterQuotes(text: string): string {
   return trimmed;
 }
 
+function contextInstruction(context: string): string {
+  switch (context) {
+    case "medical":
+      return "Use accurate, clear medical and hospital terminology suitable for talking with doctors, nurses, and pharmacies.";
+    case "work":
+      return "Use polite, clear, respectful workplace and business language suitable for talking with employers, colleagues, and customers.";
+    default:
+      return "Translate naturally for everyday spoken conversation.";
+  }
+}
+
 async function translateWithGemini(
   env: Env,
   text: string,
   from: string,
-  to: string
-): Promise<string> {
+  to: string,
+  context: string,
+  includePronunciation: boolean
+): Promise<{ translated: string; pronunciation?: string; detectedLang?: string }> {
   const model = (env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const userPrompt = `Translate from ${LANG_NAMES[from] ?? from} to ${LANG_NAMES[to] ?? to}:\n${text}`;
+  const ctxRule = contextInstruction(context);
+  const fromDesc = from === "auto" ? "the detected language" : (LANG_NAMES[from] ?? from);
+  const toDesc = LANG_NAMES[to] ?? to;
+
+  if (includePronunciation || from === "auto") {
+    const pronRule =
+      includePronunciation && to !== "my"
+        ? `Also provide a short, easy-to-read pronunciation guide for the translated ${toDesc} text in Burmese phonetic spelling plus romanization (e.g. "ဆဘိုင်းဒီးမိုင်း · Sa-bai-dee mai").`
+        : `Set "pronunciation" to "".`;
+    const userPrompt =
+      `${ctxRule} Translate from ${fromDesc} to ${toDesc}. ${pronRule} ` +
+      `Return ONLY valid JSON with no markdown fences: {"translated":"...","pronunciation":"...","detectedLang":"my|en|th|ja|zh-Hans"}.\nText:\n${text}`;
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": env.GEMINI_API_KEY ?? "",
+      },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: SYSTEM_INSTRUCTION }],
+        },
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: userPrompt }],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 1024,
+          responseMimeType: "application/json",
+        },
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (!res.ok) {
+      throw new Error(`gemini_http_${res.status}`);
+    }
+
+    const data = (await res.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
+    };
+    const raw =
+      data?.candidates?.[0]?.content?.parts
+        ?.map((p) => p.text ?? "")
+        .join("")
+        .trim() ?? "";
+    const cleanedJson = raw
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    const parsed = JSON.parse(cleanedJson) as {
+      translated?: string;
+      pronunciation?: string;
+      detectedLang?: string;
+    };
+    return {
+      translated: stripOuterQuotes(parsed.translated ?? ""),
+      pronunciation: (parsed.pronunciation ?? "").trim() || undefined,
+      detectedLang: (parsed.detectedLang ?? "").trim() || undefined,
+    };
+  }
+
+  const userPrompt = `${ctxRule} Translate from ${fromDesc} to ${toDesc}:\n${text}`;
 
   const res = await fetch(endpoint, {
     method: "POST",
@@ -202,7 +286,7 @@ async function translateWithGemini(
       ?.map((p) => p.text ?? "")
       .join("")
       .trim() ?? "";
-  return stripOuterQuotes(raw);
+  return { translated: stripOuterQuotes(raw) };
 }
 
 async function ocrAndTranslateWithGemini(
@@ -353,8 +437,15 @@ async function runTranslationChain(
   env: Env,
   text: string,
   from: string,
-  to: string
-): Promise<{ translated: string; provider: Provider }> {
+  to: string,
+  context: string,
+  includePronunciation: boolean
+): Promise<{
+  translated: string;
+  pronunciation?: string;
+  detectedLang?: string;
+  provider: Provider;
+}> {
   const chain: Provider[] = [];
   if (env.AZURE_TRANSLATOR_KEY) {
     chain.push("azure", "sealion", "m2m100");
@@ -366,18 +457,37 @@ async function runTranslationChain(
 
   for (const provider of chain) {
     try {
-      let translated = "";
-      if (provider === "azure") {
-        translated = await translateWithAzure(env, text, from, to);
-      } else if (provider === "gemini") {
-        translated = await translateWithGemini(env, text, from, to);
+      if (provider === "gemini") {
+        const res = await translateWithGemini(
+          env,
+          text,
+          from,
+          to,
+          context,
+          includePronunciation
+        );
+        if (res.translated) {
+          return { ...res, provider };
+        }
+      } else if (provider === "azure") {
+        const translated = await translateWithAzure(
+          env,
+          text,
+          from === "auto" ? "en" : from,
+          to
+        );
+        if (translated) return { translated, provider };
       } else if (provider === "sealion") {
-        translated = await translateWithSeaLion(env, text, from, to);
+        const translated = await translateWithSeaLion(env, text, from, to);
+        if (translated) return { translated, provider };
       } else {
-        translated = await translateWithM2M100(env, text, from, to);
-      }
-      if (translated) {
-        return { translated, provider };
+        const translated = await translateWithM2M100(
+          env,
+          text,
+          from === "auto" ? "en" : from,
+          to
+        );
+        if (translated) return { translated, provider };
       }
     } catch (err) {
       console.error(`Translation provider ${provider} failed:`, err);
@@ -508,11 +618,18 @@ export default {
       return jsonResponse({ error: "invalid_json" }, 400);
     }
 
-    const from = mapLangCode((payload.from ?? "").trim());
+    const rawFrom = (payload.from ?? "").trim();
+    const from = rawFrom === "auto" ? "auto" : mapLangCode(rawFrom);
     const to = mapLangCode((payload.to ?? "").trim());
-    if (!SUPPORTED_LANGS.has(from) || !SUPPORTED_LANGS.has(to)) {
+    if ((from !== "auto" && !SUPPORTED_LANGS.has(from)) || !SUPPORTED_LANGS.has(to)) {
       return jsonResponse({ error: "unsupported_language" }, 400);
     }
+
+    const context =
+      payload.context === "medical" || payload.context === "work"
+        ? payload.context
+        : "daily";
+    const includePronunciation = payload.includePronunciation === true;
 
     const maxLen = Number(env.MAX_TEXT_LENGTH || "2000");
     const cleaned = collapseRepetitions(normalizeMyanmar(payload.text ?? ""));
@@ -527,17 +644,27 @@ export default {
     }
 
     // 5. L1 Cloudflare Edge Cache lookup (0 KV reads, 0 KV writes)
-    const hash = await sha256Hex(`${from}|${to}|${cleaned.toLowerCase()}`);
+    const pronFlag = includePronunciation && to !== "my" ? "p1" : "p0";
+    const hash = await sha256Hex(`${from}|${to}|${context}|${pronFlag}|${cleaned.toLowerCase()}`);
     const preferred = primaryProvider(env);
-    const preferredKey = `tr:v3:${preferred}:${hash}`;
+    const preferredKey = `tr:v4:${preferred}:${hash}`;
     const edgeCache = caches.default;
     const preferredEdgeReq = new Request(`https://cache.sakar.internal/${preferredKey}`);
 
     const edgeHit = await edgeCache.match(preferredEdgeReq);
     if (edgeHit) {
-      const translated = await edgeHit.text();
-      if (translated) {
-        return jsonResponse({ translated, cached: true, chars: 0 });
+      const cachedRaw = await edgeHit.text();
+      if (cachedRaw) {
+        try {
+          const parsed = JSON.parse(cachedRaw) as {
+            translated: string;
+            pronunciation?: string;
+            detectedLang?: string;
+          };
+          return jsonResponse({ ...parsed, cached: true, chars: 0 });
+        } catch {
+          return jsonResponse({ translated: cachedRaw, cached: true, chars: 0 });
+        }
       }
     }
 
@@ -552,7 +679,16 @@ export default {
           })
         )
       );
-      return jsonResponse({ translated: cached, cached: true, chars: 0 });
+      try {
+        const parsed = JSON.parse(cached) as {
+          translated: string;
+          pronunciation?: string;
+          detectedLang?: string;
+        };
+        return jsonResponse({ ...parsed, cached: true, chars: 0 });
+      } catch {
+        return jsonResponse({ translated: cached, cached: true, chars: 0 });
+      }
     }
 
     // 7. Per-IP daily character budget (in-memory per isolate -> 0 KV writes)
@@ -563,10 +699,21 @@ export default {
 
     // 8. Run 2-tier translation chain
     let translated = "";
+    let pronunciation: string | undefined;
+    let detectedLang: string | undefined;
     let actualProvider: Provider = preferred;
     try {
-      const result = await runTranslationChain(env, cleaned, from, to);
+      const result = await runTranslationChain(
+        env,
+        cleaned,
+        from,
+        to,
+        context,
+        includePronunciation
+      );
       translated = result.translated;
+      pronunciation = result.pronunciation;
+      detectedLang = result.detectedLang;
       actualProvider = result.provider;
     } catch (err) {
       console.error("Translation chain failed:", err);
@@ -582,22 +729,27 @@ export default {
     }
 
     // 9. Store in Edge Cache + at most ONE KV entry per unique translation
-    const actualKey = `tr:v3:${actualProvider}:${hash}`;
+    const actualKey = `tr:v4:${actualProvider}:${hash}`;
     const actualEdgeReq = new Request(`https://cache.sakar.internal/${actualKey}`);
     const kvTtl =
       actualProvider === "gemini" || actualProvider === "azure"
         ? PRIMARY_CACHE_TTL_SECONDS
         : FALLBACK_CACHE_TTL_SECONDS;
+    const cachePayload = JSON.stringify({
+      translated,
+      ...(pronunciation ? { pronunciation } : {}),
+      ...(detectedLang ? { detectedLang } : {}),
+    });
 
     ctx.waitUntil(
       Promise.all([
         edgeCache.put(
           actualEdgeReq,
-          new Response(translated, {
+          new Response(cachePayload, {
             headers: { "Cache-Control": `public, max-age=${EDGE_CACHE_TTL_SECONDS}` },
           })
         ),
-        env.TRANSLATE_CACHE.put(actualKey, translated, {
+        env.TRANSLATE_CACHE.put(actualKey, cachePayload, {
           expirationTtl: kvTtl,
         }),
       ])
@@ -605,6 +757,8 @@ export default {
 
     return jsonResponse({
       translated,
+      ...(pronunciation ? { pronunciation } : {}),
+      ...(detectedLang ? { detectedLang } : {}),
       cached: false,
       chars: cleaned.length,
     });

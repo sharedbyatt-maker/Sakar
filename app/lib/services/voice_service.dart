@@ -6,19 +6,20 @@ import '../core/languages.dart';
 /// Unified Android + iOS Voice Service ($0 OS SpeechRecognizer + OS TextToSpeech).
 ///
 /// Key safeguards:
-/// - Mic/TTS collision guard: stops TTS before starting Mic so speaker output
-///   never feeds back into the microphone.
-/// - iOS audio routing fix: configures AVAudioSession with `defaultToSpeaker`
-///   so iOS does not route TTS to the quiet earpiece after recording.
-/// - Option A policy: skips OS TTS for Burmese (`supportsNativeTts == false`).
+/// - Mic/TTS collision guard: stops TTS before starting Mic and waits for TTS
+///   completion in Ping-Pong Live Mode so speaker output never echoes into the mic.
+/// - iOS audio routing fix: configures AVAudioSession with `defaultToSpeaker`.
+/// - Checks whether the device has a Burmese (`my-MM`) TTS voice installed.
 class VoiceService {
   final SpeechToText _stt = SpeechToText();
   final FlutterTts _tts = FlutterTts();
 
   bool _sttReady = false;
   bool _ttsReady = false;
+  bool _burmeseTtsAvailable = false;
 
   bool get isListening => _stt.isListening;
+  bool get burmeseTtsAvailable => _burmeseTtsAvailable;
 
   Future<bool> ensureReady() async {
     if (!_ttsReady) {
@@ -36,6 +37,13 @@ class VoiceService {
       }
       await _tts.setVolume(1.0);
       await _tts.setPitch(1.0);
+      await _tts.awaitSpeakCompletion(true);
+      try {
+        final avail = await _tts.isLanguageAvailable('my-MM');
+        _burmeseTtsAvailable = avail == true || avail == 1;
+      } catch (_) {
+        _burmeseTtsAvailable = false;
+      }
       _ttsReady = true;
     }
 
@@ -50,12 +58,17 @@ class VoiceService {
   Future<bool> startListening({
     required AppLanguage language,
     required void Function(String text, bool isFinal) onResult,
+    void Function(String status)? onStatus,
+    Duration pauseFor = const Duration(seconds: 2),
   }) async {
     final ready = await ensureReady();
     if (!ready) return false;
 
     // Prevent speaker audio from echoing into the microphone.
     await _tts.stop();
+    if (onStatus != null) {
+      _stt.statusListener = onStatus;
+    }
 
     await _stt.listen(
       localeId: language.asrLocale,
@@ -65,7 +78,7 @@ class VoiceService {
         listenMode: ListenMode.dictation,
       ),
       listenFor: const Duration(seconds: 30),
-      pauseFor: const Duration(seconds: 3),
+      pauseFor: pauseFor,
       onResult: (result) {
         onResult(result.recognizedWords, result.finalResult);
       },
@@ -83,9 +96,16 @@ class VoiceService {
     required String text,
     required AppLanguage language,
     double speed = 1.0,
+    bool allowBurmeseIfAvailable = false,
   }) async {
-    if (text.trim().isEmpty || !language.supportsNativeTts) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
     await ensureReady();
+
+    if (!language.supportsNativeTts) {
+      if (!allowBurmeseIfAvailable || !_burmeseTtsAvailable) return;
+    }
+
     if (_stt.isListening) {
       await _stt.stop();
     }
@@ -94,7 +114,7 @@ class VoiceService {
     await _tts.stop();
     await _tts.setLanguage(language.ttsLocale);
     await _tts.setSpeechRate(mappedRate);
-    await _tts.speak(text.trim());
+    await _tts.speak(trimmed);
   }
 
   Future<void> stopSpeaking() async {
