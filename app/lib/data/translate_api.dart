@@ -140,6 +140,11 @@ class TranslateApi {
       );
     }
 
+    if (response.statusCode == 400 || response.statusCode == 413) {
+      throw const TranslateException(
+        'စာသား ရှည်လွန်းပါသည် — အများဆုံး စာလုံး ၂၀၀၀ အထိသာ ဘာသာပြန်နိုင်ပါသည်။',
+      );
+    }
     if (response.statusCode == 429) {
       throw const TranslateException(
         'တစ်မိနစ်အတွင်း အကြိမ်ရေ များနေပါသည် — ခဏစောင့်ပြီး ပြန်စမ်းပါ။',
@@ -203,6 +208,11 @@ class TranslateApi {
       );
     }
 
+    if (response.statusCode == 400 || response.statusCode == 413) {
+      throw const TranslateException(
+        'စာသား ရှည်လွန်းပါသည် — အများဆုံး စာလုံး ၂၀၀၀ အထိသာ ဘာသာပြန်နိုင်ပါသည်။',
+      );
+    }
     if (response.statusCode == 429) {
       throw const TranslateException(
         'တစ်မိနစ်အတွင်း အကြိမ်ရေ များနေပါသည် — ခဏစောင့်ပြီး ပြန်စမ်းပါ။',

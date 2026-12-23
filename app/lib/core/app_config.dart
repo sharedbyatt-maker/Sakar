@@ -17,7 +17,7 @@ class AppConfig {
     defaultValue: false,
   );
 
-  static const Duration apiTimeout = Duration(seconds: 8);
+  static const Duration apiTimeout = Duration(seconds: 12);
   static const int interstitialEveryTurns = 7;
   static const Duration interstitialCooldown = Duration(seconds: 90);
   static const Duration rewardedAdFreeDuration = Duration(minutes: 30);

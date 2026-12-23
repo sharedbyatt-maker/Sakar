@@ -32,7 +32,7 @@ const LANG_NAMES: Record<string, string> = {
 const PRIMARY_CACHE_TTL_SECONDS = 60 * 60 * 24 * 90; // 90 days
 const FALLBACK_CACHE_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 const EDGE_CACHE_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days in Cloudflare Edge Cache
-const MAX_BODY_BYTES = 4096;
+const MAX_BODY_BYTES = 12288;
 const MAX_OCR_BODY_BYTES = 3 * 1024 * 1024; // 3 MB base64 image payload
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const SEALION_MODEL = "@cf/aisingapore/gemma-sea-lion-v4-27b-it";
@@ -182,7 +182,7 @@ async function translateWithGemini(
       ],
       generationConfig: {
         temperature: 0.2,
-        maxOutputTokens: 512,
+        maxOutputTokens: 1024,
       },
     }),
     signal: AbortSignal.timeout(8000),
@@ -514,7 +514,7 @@ export default {
       return jsonResponse({ error: "unsupported_language" }, 400);
     }
 
-    const maxLen = Number(env.MAX_TEXT_LENGTH || "500");
+    const maxLen = Number(env.MAX_TEXT_LENGTH || "2000");
     const cleaned = collapseRepetitions(normalizeMyanmar(payload.text ?? ""));
     if (!cleaned) {
       return jsonResponse({ translated: "", cached: true, chars: 0 });
