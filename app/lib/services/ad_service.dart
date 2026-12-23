@@ -17,9 +17,13 @@ class AdService {
   DateTime? get adFreeUntil => _adFreeUntil;
 
   Future<void> init() async {
-    await MobileAds.instance.initialize();
-    _loadInterstitial();
-    _loadRewarded();
+    try {
+      await MobileAds.instance.initialize();
+      _loadInterstitial();
+      _loadRewarded();
+    } catch (_) {
+      // Ignore AdMob init failures on emulators or devices without Play Services.
+    }
   }
 
   BannerAd createBanner({required void Function() onLoaded}) {

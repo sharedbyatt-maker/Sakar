@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'state/translator_controller.dart';
@@ -6,7 +7,9 @@ import 'ui/home_shell.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final container = ProviderContainer();
-  await container.read(adServiceProvider).init();
+
+  // Initialize AdMob in the background so startup never blocks on splash screen.
+  unawaited(container.read(adServiceProvider).init());
 
   runApp(
     UncontrolledProviderScope(
