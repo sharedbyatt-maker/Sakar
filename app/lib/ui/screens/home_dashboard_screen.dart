@@ -6,8 +6,9 @@ import '../../data/local_db.dart';
 import '../../state/translator_controller.dart';
 import 'history_screen.dart';
 
-/// Compact Bento Home Dashboard with subtle tonal elevation, Quick Starter scenarios,
-/// and Recent 3 translations from SQLite.
+/// Compact Bento Home Dashboard matching the flagship dark-teal mockup:
+/// single-row "Sakar" + language pill header, Bento grid with chevrons,
+/// quick starter pills, and spacious Recent 2-card view.
 class HomeDashboardScreen extends ConsumerWidget {
   final VoidCallback onOpenLive;
   final VoidCallback onOpenOcr;
@@ -31,45 +32,103 @@ class HomeDashboardScreen extends ConsumerWidget {
     return Container(
       decoration: SakarColors.topGlowBackground,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, SakarColors.dockClearance),
+        padding: const EdgeInsets.fromLTRB(
+          16,
+          14,
+          16,
+          SakarColors.dockClearance,
+        ),
         children: [
-          // 1. Compact Header
+          // 1. Single-Row Header: "Sakar" + "MY ⇄ TH ▾" + Circular History Icon
           Row(
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'စကား · Sakar',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.3,
-                      color: SakarColors.textPrimary,
+              const Text(
+                'Sakar',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
+                  color: SakarColors.textPrimary,
+                ),
+              ),
+              const SizedBox(width: 10),
+              PopupMenuButton<AppLanguage>(
+                color: SakarColors.burmeseCard,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(
+                    color: SakarColors.subtleBorder,
+                    width: 0.5,
+                  ),
+                ),
+                onSelected: ctrl.setForeignLanguage,
+                itemBuilder: (_) => AppLanguages.foreignLanguages
+                    .map(
+                      (lang) => PopupMenuItem<AppLanguage>(
+                        value: lang,
+                        child: Text(
+                          '${lang.flag}  ${lang.burmeseName} (${lang.shortCode})',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: lang.apiCode == state.foreignLang.apiCode
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: lang.apiCode == state.foreignLang.apiCode
+                                ? SakarColors.jadeGlow
+                                : SakarColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    )
+                    .toList(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: SakarColors.foreignCard,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: SakarColors.subtleBorder,
+                      width: 0.5,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'MY ⇄ ${state.foreignLang.shortCode} · ${state.contextMode.label}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: SakarColors.jadeGlow,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'MY ⇄ ${state.foreignLang.shortCode}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: SakarColors.jadeGlow,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      const Icon(
+                        Icons.arrow_drop_down_rounded,
+                        size: 18,
+                        color: SakarColors.jadeGlow,
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
               const Spacer(),
               Container(
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
+                  shape: BoxShape.circle,
                   color: SakarColors.foreignCard,
-                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: SakarColors.subtleBorder,
                     width: 0.5,
                   ),
                 ),
                 child: IconButton(
+                  padding: EdgeInsets.zero,
                   tooltip: 'မှတ်တမ်းအားလုံး',
                   icon: const Icon(
                     Icons.history_rounded,
@@ -90,15 +149,15 @@ class HomeDashboardScreen extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
 
           // 2. Bento Action Grid (55% Left Tonal Hero | 45% Right Stacked)
           SizedBox(
-            height: 206,
+            height: 192,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Left Hero Card (~55%): subtle tonal teal-tinted fill (#112A30), no harsh border
+                // Left Hero Card (~55%)
                 Expanded(
                   flex: 55,
                   child: GestureDetector(
@@ -109,7 +168,7 @@ class HomeDashboardScreen extends ConsumerWidget {
                       }
                     },
                     child: Container(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(15),
                       decoration: BoxDecoration(
                         color: SakarColors.elevatedTeal,
                         borderRadius: BorderRadius.circular(20),
@@ -122,8 +181,8 @@ class HomeDashboardScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Container(
-                            width: 44,
-                            height: 44,
+                            width: 42,
+                            height: 42,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: SakarColors.jadeGlow.withValues(alpha: 0.14),
@@ -145,7 +204,7 @@ class HomeDashboardScreen extends ConsumerWidget {
                           const Text(
                             'LIVE စကားပြန်',
                             style: TextStyle(
-                              fontSize: 17,
+                              fontSize: 16.5,
                               fontWeight: FontWeight.w700,
                               color: SakarColors.textPrimary,
                             ),
@@ -159,7 +218,7 @@ class HomeDashboardScreen extends ConsumerWidget {
                               height: 1.35,
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 10),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 14,
@@ -198,7 +257,7 @@ class HomeDashboardScreen extends ConsumerWidget {
                           onTap: onOpenOcr,
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
                       Expanded(
                         child: _BentoSmallCard(
                           icon: Icons.keyboard_outlined,
@@ -213,7 +272,7 @@ class HomeDashboardScreen extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
 
           // 3. Quick Starter Scenario Pills
           SingleChildScrollView(
@@ -248,7 +307,7 @@ class HomeDashboardScreen extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
 
           // 4. Recent Activities Header
           Row(
@@ -263,6 +322,10 @@ class HomeDashboardScreen extends ConsumerWidget {
               ),
               const Spacer(),
               TextButton(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                ),
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
@@ -285,7 +348,7 @@ class HomeDashboardScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 6),
 
-          // Recent 3 SQLite translations
+          // Recent SQLite translations (2 full cards fit comfortably above dock)
           FutureBuilder<List<HistoryItem>>(
             future: db.getHistory(),
             builder: (context, snap) {
@@ -335,10 +398,22 @@ class HomeDashboardScreen extends ConsumerWidget {
               }
               return Column(
                 children: items.map((item) {
+                  final source = AppLanguages.byApiCode(item.sourceLang);
                   final target = AppLanguages.byApiCode(item.targetLang);
+                  final speakText = target.supportsNativeTts
+                      ? item.translatedText
+                      : (source.supportsNativeTts ? item.sourceText : null);
+                  final speakLang = target.supportsNativeTts
+                      ? target
+                      : (source.supportsNativeTts ? source : null);
+
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         color: SakarColors.foreignCard,
                         borderRadius: BorderRadius.circular(16),
@@ -347,46 +422,52 @@ class HomeDashboardScreen extends ConsumerWidget {
                           width: 0.5,
                         ),
                       ),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 4,
-                        ),
-                        title: Text(
-                          item.sourceText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: SakarColors.textSecondary,
-                          ),
-                        ),
-                        subtitle: Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            item.translatedText,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                              color: SakarColors.textPrimary,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.sourceText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    color: SakarColors.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  item.translatedText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: SakarColors.jadeGlow,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                        trailing: target.supportsNativeTts
-                            ? IconButton(
-                                icon: const Icon(
-                                  Icons.volume_up_outlined,
-                                  size: 20,
-                                  color: SakarColors.jadeGlow,
-                                ),
-                                onPressed: () => ctrl.speakPhrase(
-                                  item.translatedText,
-                                  target,
-                                ),
-                              )
-                            : null,
+                          if (speakText != null && speakLang != null)
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 36,
+                                minHeight: 36,
+                              ),
+                              icon: const Icon(
+                                Icons.volume_up_outlined,
+                                size: 20,
+                                color: SakarColors.jadeGlow,
+                              ),
+                              onPressed: () =>
+                                  ctrl.speakPhrase(speakText, speakLang),
+                            ),
+                        ],
                       ),
                     ),
                   );
@@ -412,7 +493,7 @@ class _ScenarioPill extends StatelessWidget {
       borderRadius: BorderRadius.circular(18),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
           color: SakarColors.burmeseCard,
           borderRadius: BorderRadius.circular(18),
@@ -450,7 +531,7 @@ class _BentoSmallCard extends StatelessWidget {
       onTap: onTap,
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
           color: SakarColors.foreignCard,
           borderRadius: BorderRadius.circular(18),
@@ -458,25 +539,39 @@ class _BentoSmallCard extends StatelessWidget {
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Icon(icon, color: SakarColors.jadeGlow, size: 22),
-            const SizedBox(height: 8),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: SakarColors.textPrimary,
-              ),
+            Row(
+              children: [
+                Icon(icon, color: SakarColors.jadeGlow, size: 22),
+                const Spacer(),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: SakarColors.textSecondary,
+                ),
+              ],
             ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              style: const TextStyle(
-                fontSize: 11,
-                color: SakarColors.textSecondary,
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: SakarColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: SakarColors.textSecondary,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
