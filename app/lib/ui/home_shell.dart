@@ -31,11 +31,18 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   void initState() {
     super.initState();
-    _banner = ref.read(adServiceProvider).createBanner(
-      onLoaded: () {
-        if (mounted) setState(() => _bannerLoaded = true);
-      },
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        _banner = ref.read(adServiceProvider).createBanner(
+          onLoaded: () {
+            if (mounted) setState(() => _bannerLoaded = true);
+          },
+        );
+      } catch (_) {
+        // Ignore banner load failures on emulators or devices without Play Services.
+      }
+    });
   }
 
   @override
