@@ -114,7 +114,9 @@ class VoiceService {
     await _tts.stop();
     await _tts.setLanguage(language.ttsLocale);
     await _tts.setSpeechRate(mappedRate);
-    await _tts.speak(trimmed);
+    await _tts
+        .speak(trimmed)
+        .timeout(const Duration(seconds: 12), onTimeout: () => null);
   }
 
   Future<void> stopSpeaking() async {

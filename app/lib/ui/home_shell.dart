@@ -76,7 +76,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             ),
           NavigationBar(
             selectedIndex: _index,
-            onDestinationSelected: (i) => setState(() => _index = i),
+            onDestinationSelected: (i) {
+              if (_index == 0 && i != 0) {
+                ref.read(translatorControllerProvider.notifier).stopLiveMode();
+              }
+              setState(() => _index = i);
+            },
             destinations: const [
               NavigationDestination(
                 icon: Icon(Icons.translate),
