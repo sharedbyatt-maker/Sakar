@@ -302,9 +302,14 @@ async function translateWithGemini(
 
   if (includePronunciation || from === "auto") {
     const pronRule =
-      includePronunciation && to !== "my"
-        ? `Also provide a short, easy-to-read pronunciation guide for the translated ${toDesc} text in Burmese phonetic spelling plus romanization (e.g. "ဆဘိုင်းဒီးမိုင်း · Sa-bai-dee mai").`
-        : `Set "pronunciation" to "".`;
+      includePronunciation && to === "en"
+        ? `Also set "pronunciation" to ONLY a clear, natural, everyday Burmese phonetic reading of the translated English text so a Myanmar speaker can read it aloud easily. ` +
+          `STRICT RULES for "pronunciation": use ONLY modern Myanmar script and spaces/punctuation (NEVER use Japanese katakana/hiragana, Chinese characters, archaic Pali letters like ဣ/ဤ/ဥ, or Latin letters), and do NOT repeat the English text after "·". ` +
+          `Write natural spoken Burmese phonetics like a native Myanmar teacher (e.g. "How are you? My name is Aung. I live in Bangkok." -> "ဟောင်း အာ ယူ? မိုင်း နိမ်း အစ် အောင်။ အိုင် လစ်ဗ် အင်န် ဘန်ကောက်။").`
+        : includePronunciation && to !== "my"
+          ? `Also set "pronunciation" to a clear, natural, everyday Burmese phonetic reading of the translated ${toDesc} text followed by " · " and simple Romanization (e.g. "ဆဘိုင်းဒီးမိုင်း · Sa-bai-dee mai"). ` +
+            `STRICT RULES: the Burmese phonetic part MUST use ONLY modern Myanmar script (NEVER mix Japanese katakana, Chinese characters, or archaic Pali letters like ဣ).`
+          : `Set "pronunciation" to "".`;
     const userPrompt =
       `${ctxRule} ${toneRule}\n${historyBlock}` +
       `Translate from ${fromDesc} to ${toDesc}. ${pronRule} ` +
@@ -826,7 +831,7 @@ export default {
       `${from}|${to}|${context}|${tone}|${speakerGender}|${pronFlag}|${cleaned.toLowerCase()}`
     );
     const preferred = primaryProvider(env);
-    const preferredKey = `tr:v4:${preferred}:${hash}`;
+    const preferredKey = `tr:v5:${preferred}:${hash}`;
     const edgeCache = caches.default;
     const preferredEdgeReq = new Request(`https://cache.sakar.internal/${preferredKey}`);
 
@@ -911,7 +916,7 @@ export default {
     }
 
     // 9. Store in Edge Cache + at most ONE KV entry per unique translation
-    const actualKey = `tr:v4:${actualProvider}:${hash}`;
+    const actualKey = `tr:v5:${actualProvider}:${hash}`;
     const actualEdgeReq = new Request(`https://cache.sakar.internal/${actualKey}`);
     const kvTtl =
       actualProvider === "gemini" || actualProvider === "azure"

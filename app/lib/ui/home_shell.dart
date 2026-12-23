@@ -22,28 +22,47 @@ class _HomeShellState extends ConsumerState<HomeShell>
   int _index = 2;
   BannerAd? _banner;
   bool _bannerLoaded = false;
+  bool _bannerRetryScheduled = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      try {
-        final width = MediaQuery.of(context).size.width.truncate();
-        final banner = await ref.read(adServiceProvider).createAdaptiveBanner(
-          width: width,
-          onLoaded: () {
-            if (mounted) setState(() => _bannerLoaded = true);
-          },
-        );
-        if (!mounted) {
-          banner.dispose();
-          return;
-        }
-        _banner = banner;
-      } catch (_) {}
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadTopBanner());
+  }
+
+  Future<void> _loadTopBanner({bool useStandardSize = false}) async {
+    if (!mounted) return;
+    final width = MediaQuery.of(context).size.width.truncate();
+    try {
+      final banner = await ref.read(adServiceProvider).createAdaptiveBanner(
+        width: width,
+        useStandardSize: useStandardSize,
+        onLoaded: () {
+          if (mounted) setState(() => _bannerLoaded = true);
+        },
+        onFailed: () {
+          if (!mounted) return;
+          setState(() {
+            _banner = null;
+            _bannerLoaded = false;
+          });
+          if (!useStandardSize && !_bannerRetryScheduled) {
+            _bannerRetryScheduled = true;
+            Future.delayed(const Duration(seconds: 5), () {
+              if (mounted) _loadTopBanner(useStandardSize: true);
+            });
+          }
+        },
+      );
+      if (!mounted) {
+        banner.dispose();
+        return;
+      }
+      _banner?.dispose();
+      _banner = banner;
+      banner.load();
+    } catch (_) {}
   }
 
   @override

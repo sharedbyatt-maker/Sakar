@@ -103,7 +103,11 @@ class TranslateApi {
     }
 
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
-    final key = _cacheKey('$from:$context:$tone:$speakerGender:$pronFlag', to, cleaned);
+    final key = _cacheKey(
+      'v2:$from:$context:$tone:$speakerGender:$pronFlag',
+      to,
+      cleaned,
+    );
 
     // 1. L1 In-memory LRU cache (0 ms, 0 disk, 0 network)
     final memHit = _memoryCache.remove(key);
@@ -164,7 +168,7 @@ class TranslateApi {
     required List<Map<String, String>> recentTurns,
   }) async {
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
-    final dbFromKey = '$from:$context:$tone:$speakerGender:$pronFlag';
+    final dbFromKey = 'v2:$from:$context:$tone:$speakerGender:$pronFlag';
 
     // 3. L2 Local SQLite cache (0 network, $0 quota)
     final localHit = await _db.getCached(dbFromKey, to, cleaned);

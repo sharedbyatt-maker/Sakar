@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/app_config.dart';
@@ -16,6 +17,9 @@ class AdService {
   static const String _kUnderstandDate = 'sakar_understand_quota_date';
   static const String _kUnderstandUsed = 'sakar_understand_quota_used';
   static const String _kUnderstandUnlockMs = 'sakar_understand_unlock_until_ms';
+
+  final Completer<void> _initCompleter = Completer<void>();
+  Future<void> get ready => _initCompleter.future;
 
   InterstitialAd? _interstitial;
   RewardedAd? _rewarded;
@@ -43,6 +47,10 @@ class AdService {
       _loadAppOpen();
     } catch (_) {
       // Ignore AdMob init failures on emulators or devices without Play Services.
+    } finally {
+      if (!_initCompleter.isCompleted) {
+        _initCompleter.complete();
+      }
     }
   }
 
@@ -61,22 +69,32 @@ class AdService {
   Future<BannerAd> createAdaptiveBanner({
     required int width,
     required void Function() onLoaded,
+    void Function()? onFailed,
+    bool useStandardSize = false,
   }) async {
+    await ready.timeout(const Duration(seconds: 5), onTimeout: () {});
     AdSize size = AdSize.banner;
-    try {
-      final adaptive =
-          await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(width);
-      if (adaptive != null) size = adaptive;
-    } catch (_) {}
+    if (!useStandardSize && width > 0) {
+      try {
+        final adaptive =
+            await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(
+          width,
+        );
+        if (adaptive != null) size = adaptive;
+      } catch (_) {}
+    }
     return BannerAd(
       adUnitId: AppConfig.bannerAdUnitId,
       size: size,
       request: const AdRequest(),
       listener: BannerAdListener(
         onAdLoaded: (_) => onLoaded(),
-        onAdFailedToLoad: (ad, _) => ad.dispose(),
+        onAdFailedToLoad: (ad, _) {
+          ad.dispose();
+          onFailed?.call();
+        },
       ),
-    )..load();
+    );
   }
 
   void _loadInterstitial() {
