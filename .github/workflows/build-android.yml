@@ -42,7 +42,8 @@ jobs:
           fi
           flutter build apk --release \
             --dart-define=WORKER_BASE_URL=https://sakar-api.sharedbyatt.workers.dev \
-            --dart-define=APP_API_TOKEN="$APP_API_TOKEN"
+            --dart-define=APP_API_TOKEN="$APP_API_TOKEN" \
+            --dart-define=USE_TEST_ADS=true
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

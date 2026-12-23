@@ -97,7 +97,17 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
     });
 
     try {
-      final clipped = text.length > 500 ? text.substring(0, 500) : text;
+      final bool wasTruncated = text.length > 500;
+      final clipped = wasTruncated ? text.substring(0, 500) : text;
+      if (wasTruncated && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'စာသား ၅၀၀ လုံးထက် ကျော်နေသဖြင့် ပထမ ၅၀၀ လုံးကိုသာ ဘာသာပြန်ပါမည်။',
+            ),
+          ),
+        );
+      }
       final result = await ref.read(translateApiProvider).translate(
             text: clipped,
             from: _sourceLang.apiCode,
@@ -119,6 +129,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                 createdAt: DateTime.now().millisecondsSinceEpoch,
               ),
             );
+        ref.read(adServiceProvider).recordCompletedTurn(isBusy: false);
       }
     } on TranslateException catch (e) {
       if (mounted) {

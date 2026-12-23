@@ -7,6 +7,8 @@ interface AiBinding {
 export interface Env {
   TRANSLATE_CACHE: KVNamespace;
   AI: AiBinding;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
   AZURE_TRANSLATOR_KEY?: string;
   AZURE_TRANSLATOR_REGION?: string;
   APP_API_TOKEN: string;
@@ -16,10 +18,32 @@ export interface Env {
   MAX_TEXT_LENGTH: string;
 }
 
+type Provider = "azure" | "gemini" | "sealion" | "m2m100";
+
 const SUPPORTED_LANGS = new Set(["my", "en", "th", "ja", "zh-Hans"]);
-const CACHE_TTL_SECONDS = 60 * 60 * 24 * 90; // 90 days
+const LANG_NAMES: Record<string, string> = {
+  my: "Myanmar (Burmese)",
+  en: "English",
+  th: "Thai",
+  ja: "Japanese",
+  "zh-Hans": "Simplified Chinese",
+};
+
+const PRIMARY_CACHE_TTL_SECONDS = 60 * 60 * 24 * 90; // 90 days
+const FALLBACK_CACHE_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 const EDGE_CACHE_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days in Cloudflare Edge Cache
 const MAX_BODY_BYTES = 4096;
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const SEALION_MODEL = "@cf/aisingapore/gemma-sea-lion-v4-27b-it";
+const M2M100_MODEL = "@cf/meta/m2m100-1.2b";
+
+const SYSTEM_INSTRUCTION =
+  "You are a fast, accurate everyday spoken conversation translator for Myanmar (my), English (en), Thai (th), Japanese (ja), and Simplified Chinese (zh). Translate naturally for spoken dialogue. Return ONLY the translated text with no quotes, markdown, notes, or explanations.";
+
+// Isolate-local in-memory rate-limit & daily IP char maps (0 KV writes).
+const rateLimitMap = new Map<string, { bucket: number; count: number }>();
+const dailyIpCharMap = new Map<string, { day: string; chars: number }>();
+const MAX_MAP_SIZE = 2000;
 
 interface TranslateRequest {
   text?: string;
@@ -59,13 +83,6 @@ async function sha256Hex(input: string): Promise<string> {
     .join("");
 }
 
-function currentMonthKey(): string {
-  const now = new Date();
-  const y = now.getUTCFullYear();
-  const m = String(now.getUTCMonth() + 1).padStart(2, "0");
-  return `quota:chars:${y}-${m}`;
-}
-
 function currentDayStamp(): string {
   const now = new Date();
   const y = now.getUTCFullYear();
@@ -74,16 +91,150 @@ function currentDayStamp(): string {
   return `${y}-${m}-${d}`;
 }
 
-const WORKERS_AI_MODEL = "@cf/meta/m2m100-1.2b";
+function checkAndIncrementRateLimit(ip: string, limit: number): boolean {
+  const bucket = Math.floor(Date.now() / 60000);
+  if (rateLimitMap.size > MAX_MAP_SIZE) {
+    for (const [k, v] of rateLimitMap) {
+      if (v.bucket !== bucket) rateLimitMap.delete(k);
+    }
+  }
+  const entry = rateLimitMap.get(ip);
+  const count = entry && entry.bucket === bucket ? entry.count : 0;
+  if (count >= limit) return false;
+  rateLimitMap.set(ip, { bucket, count: count + 1 });
+  return true;
+}
 
-type Provider = "azure" | "workers-ai";
+function checkAndAddDailyIpChars(ip: string, chars: number, limit: number): boolean {
+  const day = currentDayStamp();
+  if (dailyIpCharMap.size > MAX_MAP_SIZE) {
+    for (const [k, v] of dailyIpCharMap) {
+      if (v.day !== day) dailyIpCharMap.delete(k);
+    }
+  }
+  const entry = dailyIpCharMap.get(ip);
+  const used = entry && entry.day === day ? entry.chars : 0;
+  if (used + chars > limit) return false;
+  dailyIpCharMap.set(ip, { day, chars: used + chars });
+  return true;
+}
 
-function activeProvider(env: Env): Provider {
-  return env.AZURE_TRANSLATOR_KEY ? "azure" : "workers-ai";
+function mapLangCode(code: string): string {
+  if (code === "zh" || code === "zh-CN") return "zh-Hans";
+  if (code === "jp") return "ja";
+  return code;
 }
 
 function toWorkersAiLang(code: string): string {
   return code === "zh-Hans" ? "zh" : code;
+}
+
+function primaryProvider(env: Env): Provider {
+  if (env.AZURE_TRANSLATOR_KEY) return "azure";
+  if (env.GEMINI_API_KEY) return "gemini";
+  return "sealion";
+}
+
+function stripOuterQuotes(text: string): string {
+  const trimmed = text.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+async function translateWithGemini(
+  env: Env,
+  text: string,
+  from: string,
+  to: string
+): Promise<string> {
+  const model = (env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const userPrompt = `Translate from ${LANG_NAMES[from] ?? from} to ${LANG_NAMES[to] ?? to}:\n${text}`;
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": env.GEMINI_API_KEY ?? "",
+    },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: SYSTEM_INSTRUCTION }],
+      },
+      contents: [
+        {
+          role: "user",
+          parts: [{ text: userPrompt }],
+        },
+      ],
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: 512,
+      },
+    }),
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (!res.ok) {
+    throw new Error(`gemini_http_${res.status}`);
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+  };
+  const raw =
+    data?.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text ?? "")
+      .join("")
+      .trim() ?? "";
+  return stripOuterQuotes(raw);
+}
+
+async function translateWithSeaLion(
+  env: Env,
+  text: string,
+  from: string,
+  to: string
+): Promise<string> {
+  const userPrompt = `Translate from ${LANG_NAMES[from] ?? from} to ${LANG_NAMES[to] ?? to}:\n${text}`;
+  const result = (await env.AI.run(SEALION_MODEL, {
+    messages: [
+      { role: "system", content: SYSTEM_INSTRUCTION },
+      { role: "user", content: userPrompt },
+    ],
+    max_tokens: 512,
+    temperature: 0.2,
+  })) as {
+    response?: string;
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+
+  const raw =
+    result?.response ??
+    result?.choices?.[0]?.message?.content ??
+    "";
+  return stripOuterQuotes(raw);
+}
+
+async function translateWithM2M100(
+  env: Env,
+  text: string,
+  from: string,
+  to: string
+): Promise<string> {
+  const result = (await env.AI.run(M2M100_MODEL, {
+    text,
+    source_lang: toWorkersAiLang(from),
+    target_lang: toWorkersAiLang(to),
+  })) as { translated_text?: string };
+  return result?.translated_text?.trim() ?? "";
 }
 
 async function translateWithAzure(
@@ -104,32 +255,51 @@ async function translateWithAzure(
     method: "POST",
     headers,
     body: JSON.stringify([{ Text: text }]),
+    signal: AbortSignal.timeout(8000),
   });
-  if (!res.ok) throw new Error(`azure_${res.status}`);
+  if (!res.ok) throw new Error(`azure_http_${res.status}`);
   const data = (await res.json()) as Array<{
     translations?: Array<{ text?: string }>;
   }>;
   return data?.[0]?.translations?.[0]?.text?.trim() ?? "";
 }
 
-async function translateWithWorkersAi(
+async function runTranslationChain(
   env: Env,
   text: string,
   from: string,
   to: string
-): Promise<string> {
-  const result = (await env.AI.run(WORKERS_AI_MODEL, {
-    text,
-    source_lang: toWorkersAiLang(from),
-    target_lang: toWorkersAiLang(to),
-  })) as { translated_text?: string };
-  return result?.translated_text?.trim() ?? "";
-}
+): Promise<{ translated: string; provider: Provider }> {
+  const chain: Provider[] = [];
+  if (env.AZURE_TRANSLATOR_KEY) {
+    chain.push("azure", "sealion", "m2m100");
+  } else if (env.GEMINI_API_KEY) {
+    chain.push("gemini", "sealion", "m2m100");
+  } else {
+    chain.push("sealion", "m2m100");
+  }
 
-function mapLangCode(code: string): string {
-  if (code === "zh" || code === "zh-CN") return "zh-Hans";
-  if (code === "jp") return "ja";
-  return code;
+  for (const provider of chain) {
+    try {
+      let translated = "";
+      if (provider === "azure") {
+        translated = await translateWithAzure(env, text, from, to);
+      } else if (provider === "gemini") {
+        translated = await translateWithGemini(env, text, from, to);
+      } else if (provider === "sealion") {
+        translated = await translateWithSeaLion(env, text, from, to);
+      } else {
+        translated = await translateWithM2M100(env, text, from, to);
+      }
+      if (translated) {
+        return { translated, provider };
+      }
+    } catch (err) {
+      console.error(`Translation provider ${provider} failed:`, err);
+    }
+  }
+
+  throw new Error("all_providers_failed");
 }
 
 export default {
@@ -140,7 +310,7 @@ export default {
       return jsonResponse({
         ok: true,
         service: "sakar-api",
-        provider: activeProvider(env),
+        provider: primaryProvider(env),
       });
     }
 
@@ -164,20 +334,12 @@ export default {
       return jsonResponse({ error: "payload_too_large" }, 413);
     }
 
-    // 3. Per-IP per-minute rate limit (soft protection using KV)
+    // 3. Per-IP per-minute rate limit (in-memory per isolate -> 0 KV writes)
     const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-    const minuteBucket = Math.floor(Date.now() / 60000);
-    const rateKey = `rl:${ip}:${minuteBucket}`;
     const rateLimit = Number(env.RATE_LIMIT_PER_MIN || "30");
-    const currentCount = Number((await env.TRANSLATE_CACHE.get(rateKey)) || "0");
-    if (currentCount >= rateLimit) {
+    if (!checkAndIncrementRateLimit(ip, rateLimit)) {
       return jsonResponse({ error: "rate_limited" }, 429);
     }
-    ctx.waitUntil(
-      env.TRANSLATE_CACHE.put(rateKey, String(currentCount + 1), {
-        expirationTtl: 120,
-      })
-    );
 
     // 4. Parse & validate payload
     let rawBody: string;
@@ -215,14 +377,14 @@ export default {
       return jsonResponse({ translated: cleaned, cached: true, chars: 0 });
     }
 
-    // 5. L1 Cloudflare Edge Cache lookup (0 KV reads, 0 Azure quota)
+    // 5. L1 Cloudflare Edge Cache lookup (0 KV reads, 0 KV writes)
     const hash = await sha256Hex(`${from}|${to}|${cleaned.toLowerCase()}`);
-    const provider = activeProvider(env);
-    const cacheKey = `tr:v2:${provider}:${hash}`;
+    const preferred = primaryProvider(env);
+    const preferredKey = `tr:v3:${preferred}:${hash}`;
     const edgeCache = caches.default;
-    const edgeCacheReq = new Request(`https://cache.sakar.internal/${cacheKey}`);
+    const preferredEdgeReq = new Request(`https://cache.sakar.internal/${preferredKey}`);
 
-    const edgeHit = await edgeCache.match(edgeCacheReq);
+    const edgeHit = await edgeCache.match(preferredEdgeReq);
     if (edgeHit) {
       const translated = await edgeHit.text();
       if (translated) {
@@ -230,12 +392,12 @@ export default {
       }
     }
 
-    // 6. L2 Shared KV cache lookup (dramatically reduces Azure F0 quota usage)
-    const cached = await env.TRANSLATE_CACHE.get(cacheKey);
+    // 6. L2 Shared KV cache lookup (0 KV writes on hit)
+    const cached = await env.TRANSLATE_CACHE.get(preferredKey);
     if (cached !== null) {
       ctx.waitUntil(
         edgeCache.put(
-          edgeCacheReq,
+          preferredEdgeReq,
           new Response(cached, {
             headers: { "Cache-Control": `public, max-age=${EDGE_CACHE_TTL_SECONDS}` },
           })
@@ -244,43 +406,24 @@ export default {
       return jsonResponse({ translated: cached, cached: true, chars: 0 });
     }
 
-    // 7. Per-IP daily character budget (prevents a single IP from draining monthly quota)
+    // 7. Per-IP daily character budget (in-memory per isolate -> 0 KV writes)
     const dailyIpLimit = Number(env.DAILY_IP_CHAR_LIMIT || "15000");
-    const dailyIpKey = `rl:chars:${ip}:${currentDayStamp()}`;
-    const dailyIpChars = Number((await env.TRANSLATE_CACHE.get(dailyIpKey)) || "0");
-    if (dailyIpChars + cleaned.length > dailyIpLimit) {
+    if (!checkAndAddDailyIpChars(ip, cleaned.length, dailyIpLimit)) {
       return jsonResponse({ error: "daily_ip_quota_reached" }, 429);
     }
 
-    // 8. Monthly free-tier circuit breaker (protects against unexpected billing)
-    const monthKey = currentMonthKey();
-    const monthlyLimit = Number(env.MONTHLY_CHAR_LIMIT || "1900000");
-    const usedChars = Number((await env.TRANSLATE_CACHE.get(monthKey)) || "0");
-    if (usedChars + cleaned.length > monthlyLimit) {
-      return jsonResponse({ error: "monthly_quota_reached" }, 503);
+    // 8. Run 2-tier translation chain
+    let translated = "";
+    let actualProvider: Provider = preferred;
+    try {
+      const result = await runTranslationChain(env, cleaned, from, to);
+      translated = result.translated;
+      actualProvider = result.provider;
+    } catch (err) {
+      console.error("Translation chain failed:", err);
+      return jsonResponse({ error: "upstream_failed" }, 502);
     }
 
-    // 9. Translate: Azure Translator F0 (if key configured) -> fallback Workers AI
-    let translated = "";
-    try {
-      translated =
-        provider === "azure"
-          ? await translateWithAzure(env, cleaned, from, to)
-          : await translateWithWorkersAi(env, cleaned, from, to);
-    } catch (err) {
-      if (provider === "azure") {
-        try {
-          translated = await translateWithWorkersAi(env, cleaned, from, to);
-        } catch {
-          return jsonResponse({ error: "upstream_failed" }, 502);
-        }
-      } else {
-        return jsonResponse(
-          { error: "upstream_failed", detail: String(err) },
-          502
-        );
-      }
-    }
     if (!translated) {
       return jsonResponse({ error: "empty_translation" }, 502);
     }
@@ -289,23 +432,24 @@ export default {
       translated = warmBurmese(normalizeMyanmar(translated));
     }
 
-    // 10. Store in Edge Cache + KV cache & update quota counters
+    // 9. Store in Edge Cache + at most ONE KV entry per unique translation
+    const actualKey = `tr:v3:${actualProvider}:${hash}`;
+    const actualEdgeReq = new Request(`https://cache.sakar.internal/${actualKey}`);
+    const kvTtl =
+      actualProvider === "gemini" || actualProvider === "azure"
+        ? PRIMARY_CACHE_TTL_SECONDS
+        : FALLBACK_CACHE_TTL_SECONDS;
+
     ctx.waitUntil(
       Promise.all([
         edgeCache.put(
-          edgeCacheReq,
+          actualEdgeReq,
           new Response(translated, {
             headers: { "Cache-Control": `public, max-age=${EDGE_CACHE_TTL_SECONDS}` },
           })
         ),
-        env.TRANSLATE_CACHE.put(cacheKey, translated, {
-          expirationTtl: CACHE_TTL_SECONDS,
-        }),
-        env.TRANSLATE_CACHE.put(dailyIpKey, String(dailyIpChars + cleaned.length), {
-          expirationTtl: 60 * 60 * 26,
-        }),
-        env.TRANSLATE_CACHE.put(monthKey, String(usedChars + cleaned.length), {
-          expirationTtl: 60 * 60 * 24 * 35,
+        env.TRANSLATE_CACHE.put(actualKey, translated, {
+          expirationTtl: kvTtl,
         }),
       ])
     );

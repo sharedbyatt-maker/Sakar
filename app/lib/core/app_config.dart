@@ -12,15 +12,19 @@ class AppConfig {
     'APP_API_TOKEN',
     defaultValue: 'REPLACE_WITH_APP_API_TOKEN',
   );
+  static const bool useTestAds = bool.fromEnvironment(
+    'USE_TEST_ADS',
+    defaultValue: false,
+  );
 
   static const Duration apiTimeout = Duration(seconds: 8);
   static const int interstitialEveryTurns = 7;
   static const Duration interstitialCooldown = Duration(seconds: 90);
   static const Duration rewardedAdFreeDuration = Duration(minutes: 30);
 
-  // Google Official Test Ad Unit IDs (automatically used in debug mode).
+  // Google Official Test Ad Unit IDs (used in debug mode or when USE_TEST_ADS=true).
   static String get bannerAdUnitId {
-    if (kDebugMode) {
+    if (kDebugMode || useTestAds) {
       return Platform.isIOS
           ? 'ca-app-pub-3940256099942544/2934735716'
           : 'ca-app-pub-3940256099942544/6300978111';
@@ -31,7 +35,7 @@ class AppConfig {
   }
 
   static String get interstitialAdUnitId {
-    if (kDebugMode) {
+    if (kDebugMode || useTestAds) {
       return Platform.isIOS
           ? 'ca-app-pub-3940256099942544/4411468910'
           : 'ca-app-pub-3940256099942544/1033173712';
@@ -42,7 +46,7 @@ class AppConfig {
   }
 
   static String get rewardedAdUnitId {
-    if (kDebugMode) {
+    if (kDebugMode || useTestAds) {
       return Platform.isIOS
           ? 'ca-app-pub-3940256099942544/1712485313'
           : 'ca-app-pub-3940256099942544/5224354917';
