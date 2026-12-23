@@ -48,9 +48,13 @@ class VoiceService {
     }
 
     if (!_sttReady) {
-      _sttReady = await _stt.initialize(
-        debugLogging: false,
-      );
+      try {
+        _sttReady = await _stt.initialize(
+          debugLogging: false,
+        );
+      } catch (_) {
+        _sttReady = false;
+      }
     }
     return _sttReady;
   }

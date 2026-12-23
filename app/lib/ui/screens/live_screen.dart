@@ -21,7 +21,6 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   final TextEditingController _writeController = TextEditingController();
   _TypeDirection _typeDirection = _TypeDirection.myToForeign;
   bool _chatView = false;
-  bool _errorDismissed = false;
   final FocusNode _inputFocus = FocusNode();
 
   @override
@@ -57,7 +56,6 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     if (text.isEmpty) return;
     _writeController.clear();
     FocusScope.of(context).unfocus();
-    setState(() => _errorDismissed = false);
     final ctrl = ref.read(translatorControllerProvider.notifier);
     switch (_typeDirection) {
       case _TypeDirection.myToForeign:
@@ -178,6 +176,48 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<String?>(
+      translatorControllerProvider.select((s) => s.errorMessage),
+      (prev, next) {
+        if (next != null && next.isNotEmpty && next != prev && mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: SakarColors.burmeseCard,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: SakarColors.recordingCoral.withValues(alpha: 0.5),
+                    width: 0.75,
+                  ),
+                ),
+                content: Row(
+                  children: [
+                    const Icon(
+                      Icons.info_outline_rounded,
+                      color: SakarColors.recordingCoral,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        next,
+                        style: const TextStyle(
+                          color: SakarColors.textPrimary,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+        }
+      },
+    );
+
     final state = ref.watch(translatorControllerProvider);
     final ctrl = ref.read(translatorControllerProvider.notifier);
     final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 80;
@@ -192,8 +232,6 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
             state.toneMode == 'polite'
         ? '${state.contextMode.label} · ${state.speakerGender == 'male' ? 'ครับ' : 'ค่ะ'}'
         : '${state.contextMode.label} · ${state.toneMode == 'polite' ? 'ယဉ်ကျေး' : 'ရင်းနှီး'}';
-
-    final showError = state.errorMessage != null && !_errorDismissed;
 
     return Container(
       decoration: SakarColors.topGlowBackground,
@@ -540,53 +578,6 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                 ),
             ],
 
-            // 3. Professional Dismissible Error Pill (Hidden when no error)
-            if (showError) ...[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
-                decoration: BoxDecoration(
-                  color: SakarColors.recordingCoral.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: SakarColors.recordingCoral.withValues(alpha: 0.35),
-                    width: 0.75,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.info_outline_rounded,
-                      color: SakarColors.recordingCoral,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        state.errorMessage!,
-                        style: const TextStyle(
-                          color: SakarColors.textPrimary,
-                          fontSize: 12,
-                          height: 1.35,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        size: 16,
-                        color: SakarColors.textSecondary,
-                      ),
-                      onPressed: () => setState(() => _errorDismissed = true),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
             const SizedBox(height: 12),
 
             // 4. Sleek Unified Type/Paste Pill Bar (Single Container, No Box Soup)
@@ -678,10 +669,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   child: _MicButton(
                     label: '${state.foreignLang.shortCode} ပြော',
                     isRecording: state.activeMic == ActiveMic.foreign,
-                    onPressed: () {
-                      setState(() => _errorDismissed = false);
-                      ctrl.toggleMic(ActiveMic.foreign);
-                    },
+                    onPressed: () => ctrl.toggleMic(ActiveMic.foreign),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -689,10 +677,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   child: _MicButton(
                     label: 'မြန်မာ ပြော',
                     isRecording: state.activeMic == ActiveMic.myanmar,
-                    onPressed: () {
-                      setState(() => _errorDismissed = false);
-                      ctrl.toggleMic(ActiveMic.myanmar);
-                    },
+                    onPressed: () => ctrl.toggleMic(ActiveMic.myanmar),
                   ),
                 ),
               ],
