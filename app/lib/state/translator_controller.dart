@@ -17,6 +17,7 @@ class TranslatorState {
   final bool isTranslating;
   final bool flipTopPanel;
   final bool autoSpeakForeign;
+  final bool spokenBurmese;
   final double ttsSpeed;
   final double burmeseFontSize;
   final String? errorMessage;
@@ -31,6 +32,7 @@ class TranslatorState {
     this.isTranslating = false,
     this.flipTopPanel = false,
     this.autoSpeakForeign = true,
+    this.spokenBurmese = true,
     this.ttsSpeed = 1.0,
     this.burmeseFontSize = 26.0,
     this.errorMessage,
@@ -46,6 +48,7 @@ class TranslatorState {
     bool? isTranslating,
     bool? flipTopPanel,
     bool? autoSpeakForeign,
+    bool? spokenBurmese,
     double? ttsSpeed,
     double? burmeseFontSize,
     String? errorMessage,
@@ -61,6 +64,7 @@ class TranslatorState {
       isTranslating: isTranslating ?? this.isTranslating,
       flipTopPanel: flipTopPanel ?? this.flipTopPanel,
       autoSpeakForeign: autoSpeakForeign ?? this.autoSpeakForeign,
+      spokenBurmese: spokenBurmese ?? this.spokenBurmese,
       ttsSpeed: ttsSpeed ?? this.ttsSpeed,
       burmeseFontSize: burmeseFontSize ?? this.burmeseFontSize,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
@@ -107,11 +111,13 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     final prefs = await SharedPreferences.getInstance();
     final langCode = prefs.getString('foreign_lang') ?? 'th';
     final autoSpeak = prefs.getBool('auto_speak') ?? true;
+    final spokenMy = prefs.getBool('spoken_burmese') ?? true;
     final speed = prefs.getDouble('tts_speed') ?? 1.0;
     final fontSize = prefs.getDouble('my_font_size') ?? 26.0;
     state = state.copyWith(
       foreignLang: AppLanguages.byApiCode(langCode),
       autoSpeakForeign: autoSpeak,
+      spokenBurmese: spokenMy,
       ttsSpeed: speed,
       burmeseFontSize: fontSize,
     );
@@ -137,6 +143,12 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     state = state.copyWith(autoSpeakForeign: value);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('auto_speak', value);
+  }
+
+  Future<void> setSpokenBurmese(bool value) async {
+    state = state.copyWith(spokenBurmese: value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('spoken_burmese', value);
   }
 
   Future<void> setTtsSpeed(double speed) async {

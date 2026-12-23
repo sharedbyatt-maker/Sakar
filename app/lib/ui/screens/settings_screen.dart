@@ -45,6 +45,31 @@ class SettingsScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
 
+        // Spoken vs Formal Burmese toggle
+        Card(
+          child: SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 6,
+            ),
+            activeThumbColor: SakarColors.jadeGlow,
+            title: const Text(
+              'စကားပြောပုံစံ မြန်မာစာ (ပါတယ်)',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+            ),
+            subtitle: const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                'နေ့စဉ်စကားပြောပုံစံ ပိုမိုသဘာဝကျစေရန် (ပိတ်ထားပါက စာရေးပုံစံ ပါသည်)',
+                style: TextStyle(color: Colors.white60, fontSize: 13),
+              ),
+            ),
+            value: state.spokenBurmese,
+            onChanged: ctrl.setSpokenBurmese,
+          ),
+        ),
+        const SizedBox(height: 12),
+
         // TTS Speed — stacked cleanly so Burmese text never squishes
         Card(
           child: Padding(
