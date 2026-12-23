@@ -39,9 +39,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
   }
 
   Future<void> _pickAndScan(ImageSource source) async {
-    setState(() {
-      _error = null;
-    });
+    setState(() => _error = null);
 
     XFile? picked;
     try {
@@ -144,13 +142,13 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
     });
 
     try {
-      final bool wasTruncated = text.length > 500;
-      final clipped = wasTruncated ? text.substring(0, 500) : text;
+      final bool wasTruncated = text.length > 2000;
+      final clipped = wasTruncated ? text.substring(0, 2000) : text;
       if (wasTruncated && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'စာသား ၅၀၀ လုံးထက် ကျော်နေသဖြင့် ပထမ ၅၀၀ လုံးကိုသာ ဘာသာပြန်ပါမည်။',
+              'စာသား ၂၀၀၀ လုံးထက် ကျော်နေသဖြင့် ပထမ ၂၀၀၀ လုံးကိုသာ ဘာသာပြန်ပါမည်။',
             ),
           ),
         );
@@ -201,46 +199,86 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
       AppLanguages.myanmar,
       ...AppLanguages.foreignLanguages,
     ];
+    final usesVision = OcrService.usesCloudVision(_sourceLang);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('ကင်မရာ / ဓာတ်ပုံ ဘာသာပြန်'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 6, 14, 20),
+    return Container(
+      decoration: SakarColors.topGlowBackground,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
         children: [
-          // Sleek Language Selector Card
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
+          // 1. Compact Header
+          Row(
+            children: [
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: DropdownButtonFormField<AppLanguage>(
-                      initialValue: _sourceLang,
+                  Text(
+                    'Snap & Explain',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                      color: SakarColors.textPrimary,
+                    ),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'ဆိုင်းဘုတ်၊ စာရွက်၊ Menu ဓာတ်ပုံ ဘာသာပြန်',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: SakarColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: SakarColors.slateSurface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: SakarColors.hairlineDark),
+                ),
+                child: Text(
+                  usesVision ? 'AI Vision' : 'On-Device',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: SakarColors.jadeGlow,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // 2. Clean Language Pair Pill (Zero overlapping labels!)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: SakarColors.slateSurface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: SakarColors.hairlineDark),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<AppLanguage>(
+                      value: _sourceLang,
                       isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: 'မူရင်း',
-                        filled: true,
-                        fillColor: SakarColors.slateElevated,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
+                      dropdownColor: SakarColors.slateElevated,
+                      iconEnabledColor: SakarColors.textSecondary,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: SakarColors.textPrimary,
                       ),
                       items: OcrService.supportedSourceLanguages
                           .map(
                             (lang) => DropdownMenuItem(
                               value: lang,
-                              child: Text(
-                                '${lang.flag} ${lang.burmeseName}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                              child: Text(lang.burmeseName),
                             ),
                           )
                           .toList(),
@@ -249,40 +287,32 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                       },
                     ),
                   ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8),
-                    child: Icon(
-                      Icons.arrow_forward_rounded,
-                      color: SakarColors.jadeGlow,
-                      size: 20,
-                    ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12),
+                  child: Icon(
+                    Icons.arrow_forward_rounded,
+                    color: SakarColors.jadeGlow,
+                    size: 18,
                   ),
-                  Expanded(
-                    child: DropdownButtonFormField<AppLanguage>(
-                      initialValue: _targetLang,
+                ),
+                Expanded(
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<AppLanguage>(
+                      value: _targetLang,
                       isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: 'ဘာသာပြန်',
-                        filled: true,
-                        fillColor: SakarColors.slateElevated,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
+                      dropdownColor: SakarColors.slateElevated,
+                      iconEnabledColor: SakarColors.textSecondary,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: SakarColors.textPrimary,
                       ),
                       items: allTargets
                           .map(
                             (lang) => DropdownMenuItem(
                               value: lang,
-                              child: Text(
-                                '${lang.flag} ${lang.burmeseName}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                              child: Text(lang.burmeseName),
                             ),
                           )
                           .toList(),
@@ -291,79 +321,127 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                       },
                     ),
                   ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // 3. Hero Scan Card (Camera / Gallery cleanly unified)
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: SakarColors.slateSurface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: SakarColors.hairlineDark),
+            ),
+            child: Column(
+              children: [
+                if (_imagePath != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.file(
+                      File(_imagePath!),
+                      height: 170,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ] else ...[
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: SakarColors.jadeGlow.withValues(alpha: 0.14),
+                      border: Border.all(
+                        color: SakarColors.jadeGlow.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.document_scanner_outlined,
+                      color: SakarColors.jadeGlow,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'ဓာတ်ပုံရိုက်ပြီး ချက်ချင်း ဘာသာပြန်ပါ',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: SakarColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'အလုပ်ရှင်စာရွက်၊ ဆေးရုံစာ၊ Menu နှင့် ဆိုင်းဘုတ်များ',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: SakarColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                 ],
-              ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: SakarColors.sakarJade,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: _isProcessing
+                            ? null
+                            : () => _pickAndScan(ImageSource.camera),
+                        icon: const Icon(Icons.camera_alt_outlined, size: 19),
+                        label: const Text('ကင်မရာ'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: SakarColors.textPrimary,
+                          backgroundColor: SakarColors.slateElevated,
+                          side:
+                              const BorderSide(color: SakarColors.hairlineDark),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: _isProcessing
+                            ? null
+                            : () => _pickAndScan(ImageSource.gallery),
+                        icon: const Icon(Icons.photo_library_outlined, size: 19),
+                        label: const Text('ဓာတ်ပုံရွေး'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 12),
-
-          // Crisp Single-line Camera & Gallery buttons
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: SakarColors.sakarJade,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onPressed: _isProcessing
-                      ? null
-                      : () => _pickAndScan(ImageSource.camera),
-                  icon: const Icon(Icons.camera_alt_rounded, size: 20),
-                  label: const Text('ကင်မရာ'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: SakarColors.hairlineDark),
-                    backgroundColor: SakarColors.slateSurface,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onPressed: _isProcessing
-                      ? null
-                      : () => _pickAndScan(ImageSource.gallery),
-                  icon: const Icon(Icons.photo_library_rounded, size: 20),
-                  label: const Text('ဓာတ်ပုံရွေး'),
-                ),
-              ),
-            ],
-          ),
-
-          if (_imagePath != null) ...[
-            const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Image.file(
-                File(_imagePath!),
-                height: 160,
-                width: double.infinity,
-                fit: BoxFit.cover,
-              ),
-            ),
-          ],
 
           if (_isProcessing) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             const LinearProgressIndicator(
-              minHeight: 3,
+              minHeight: 2,
               color: SakarColors.jadeGlow,
               backgroundColor: SakarColors.slateElevated,
             ),
@@ -374,152 +452,185 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: SakarColors.recordingCoral.withValues(alpha: 0.16),
+                color: SakarColors.recordingCoral.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: SakarColors.recordingCoral.withValues(alpha: 0.5),
+                  color: SakarColors.recordingCoral.withValues(alpha: 0.45),
                 ),
               ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.error_outline_rounded,
-                    color: SakarColors.recordingCoral,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _error!,
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
-                    ),
-                  ),
-                ],
+              child: Text(
+                _error!,
+                style: const TextStyle(
+                  color: SakarColors.textPrimary,
+                  fontSize: 13,
+                ),
               ),
             ),
           ],
 
           const SizedBox(height: 14),
-          TextField(
-            controller: _sourceController,
-            maxLines: 4,
-            decoration: InputDecoration(
-              labelText: 'ဖတ်ယူရရှိသော စာသား (ပြင်ဆင်နိုင်သည်)',
-              filled: true,
-              fillColor: SakarColors.slateSurface,
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: const BorderSide(color: SakarColors.hairlineDark),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: const BorderSide(color: SakarColors.jadeGlow),
-              ),
-              suffixIcon: IconButton(
-                tooltip: 'ဘာသာပြန်မယ်',
-                icon: const Icon(
-                  Icons.translate_rounded,
-                  color: SakarColors.jadeGlow,
+
+          // 4. Clean Extracted Text Card
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            decoration: BoxDecoration(
+              color: SakarColors.slateSurface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: SakarColors.hairlineDark),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Text(
+                      'ဖတ်ယူရရှိသော စာသား',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: SakarColors.textSecondary,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: _isProcessing ? null : _translateCurrentText,
+                      icon: const Icon(
+                        Icons.translate_rounded,
+                        size: 16,
+                        color: SakarColors.jadeGlow,
+                      ),
+                      label: const Text(
+                        'ဘာသာပြန်',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: SakarColors.jadeGlow,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                onPressed: _isProcessing ? null : _translateCurrentText,
-              ),
+                TextField(
+                  controller: _sourceController,
+                  maxLines: 3,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    height: 1.5,
+                    color: SakarColors.textPrimary,
+                  ),
+                  decoration: const InputDecoration(
+                    hintText: 'ဓာတ်ပုံမှ ဖတ်ယူရရှိသော စာသား ဒီမှာ ပေါ်ပါမည်…',
+                    hintStyle: TextStyle(
+                      fontSize: 13,
+                      color: SakarColors.textMuted,
+                    ),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.only(top: 4),
+                  ),
+                ),
+              ],
             ),
           ),
 
           if (_translatedText.isNotEmpty) ...[
             const SizedBox(height: 14),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          '${_targetLang.flag} ${_targetLang.burmeseName}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white70,
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: SakarColors.slateSurface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: SakarColors.jadeGlow.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        _targetLang.burmeseName,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: SakarColors.jadeGlow,
+                        ),
+                      ),
+                      if (_fromCache) ...[
+                        const SizedBox(width: 8),
+                        const Text(
+                          '· Cached',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: SakarColors.textSecondary,
                           ),
                         ),
-                        const Spacer(),
-                        if (_fromCache)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
+                      ],
+                      const Spacer(),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'AI ရှင်းပြပေးပါ',
+                        icon: const Icon(
+                          Icons.auto_awesome_outlined,
+                          size: 19,
+                          color: SakarColors.jadeGlow,
+                        ),
+                        onPressed: () => showUnderstandSheet(
+                          context,
+                          ref,
+                          text: _sourceController.text.trim().isNotEmpty
+                              ? _sourceController.text.trim()
+                              : _translatedText,
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'ကူးယူမယ်',
+                        icon: const Icon(
+                          Icons.copy_rounded,
+                          size: 18,
+                          color: SakarColors.textSecondary,
+                        ),
+                        onPressed: () {
+                          Clipboard.setData(
+                            ClipboardData(text: _translatedText),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('စာသား ကူးယူပြီးပါပြီ'),
                             ),
-                            decoration: BoxDecoration(
-                              color: SakarColors.cacheMint.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Text(
-                              'Cached',
-                              style: TextStyle(
-                                color: SakarColors.cacheMint,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
+                          );
+                        },
+                      ),
+                      if (_targetLang.supportsNativeTts)
                         IconButton(
-                          tooltip: 'AI ရှင်းပြပေးပါ',
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'အသံဖွင့်မယ်',
                           icon: const Icon(
-                            Icons.lightbulb_outline_rounded,
-                            size: 20,
-                            color: SakarColors.warmAmber,
+                            Icons.volume_up_outlined,
+                            size: 19,
+                            color: SakarColors.textSecondary,
                           ),
-                          onPressed: () => showUnderstandSheet(
-                            context,
-                            ref,
-                            text: _sourceController.text.trim().isNotEmpty
-                                ? _sourceController.text.trim()
-                                : _translatedText,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'ကူးယူမယ်',
-                          icon: const Icon(Icons.copy_outlined, size: 20),
                           onPressed: () {
-                            Clipboard.setData(
-                              ClipboardData(text: _translatedText),
-                            );
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('စာသား ကူးယူပြီးပါပြီ'),
-                              ),
-                            );
+                            ref.read(voiceServiceProvider).speak(
+                                  text: _translatedText,
+                                  language: _targetLang,
+                                );
                           },
                         ),
-                        if (_targetLang.supportsNativeTts)
-                          IconButton(
-                            tooltip: 'အသံဖွင့်မယ်',
-                            icon: const Icon(Icons.volume_up_outlined, size: 20),
-                            onPressed: () {
-                              ref.read(voiceServiceProvider).speak(
-                                    text: _translatedText,
-                                    language: _targetLang,
-                                  );
-                            },
-                          ),
-                      ],
+                    ],
+                  ),
+                  const Divider(height: 12),
+                  SelectableText(
+                    _translatedText,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      height: 1.55,
+                      fontWeight: FontWeight.w500,
+                      color: SakarColors.textPrimary,
                     ),
-                    const Divider(height: 14),
-                    SelectableText(
-                      _translatedText,
-                      style: TextStyle(
-                        fontSize: 20,
-                        height: 1.5,
-                        fontWeight: FontWeight.w600,
-                        color: _targetLang.apiCode == 'my'
-                            ? SakarColors.amberSubtitle
-                            : Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ],
