@@ -72,16 +72,16 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     final ctrl = ref.read(translatorControllerProvider.notifier);
 
     final dirLabel = switch (_typeDirection) {
-      _TypeDirection.myToForeign => 'MY→${state.foreignLang.shortCode}',
-      _TypeDirection.foreignToMy => '${state.foreignLang.shortCode}→MY',
-      _TypeDirection.autoToMy => 'AUTO→MY',
+      _TypeDirection.myToForeign => 'MY → ${state.foreignLang.shortCode}',
+      _TypeDirection.foreignToMy => '${state.foreignLang.shortCode} → MY',
+      _TypeDirection.autoToMy => 'AUTO',
     };
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       child: Column(
         children: [
-          // Top compact language bar + Chat/Split toggle + 180-degree Flip button
+          // 1. Minimalist Language Bar + View/Flip Controls
           Row(
             children: [
               Expanded(
@@ -89,7 +89,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
                     color: SakarColors.slateSurface,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: SakarColors.hairlineDark),
                   ),
                   child: Row(
@@ -99,23 +99,32 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         child: GestureDetector(
                           onTap: () => ctrl.setForeignLanguage(lang),
                           child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
+                            duration: const Duration(milliseconds: 160),
                             padding: const EdgeInsets.symmetric(vertical: 7),
                             decoration: BoxDecoration(
                               color: selected
-                                  ? SakarColors.sakarJade
+                                  ? SakarColors.slateElevated
                                   : Colors.transparent,
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(9),
+                              border: selected
+                                  ? Border.all(
+                                      color: SakarColors.jadeGlow
+                                          .withValues(alpha: 0.45),
+                                    )
+                                  : null,
                             ),
                             child: Text(
-                              '${lang.flag} ${lang.shortCode}',
+                              lang.shortCode,
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 12,
+                                letterSpacing: 0.4,
                                 fontWeight: selected
                                     ? FontWeight.w700
                                     : FontWeight.w500,
-                                color: selected ? Colors.white : Colors.white70,
+                                color: selected
+                                    ? SakarColors.jadeGlow
+                                    : SakarColors.textSecondary,
                               ),
                             ),
                           ),
@@ -125,162 +134,109 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               _TopIconButton(
-                tooltip: _chatView ? 'Split မြင်ကွင်း' : 'Chat မှတ်တမ်းမြင်ကွင်း',
+                tooltip: _chatView ? 'Split မြင်ကွင်း' : 'Chat မှတ်တမ်း',
                 active: _chatView,
-                icon: _chatView ? Icons.view_agenda_outlined : Icons.forum_outlined,
+                icon: _chatView
+                    ? Icons.view_agenda_outlined
+                    : Icons.chat_bubble_outline_rounded,
                 onPressed: () => setState(() => _chatView = !_chatView),
               ),
               const SizedBox(width: 6),
               _TopIconButton(
-                tooltip: 'အပေါ်ခြမ်း 180° လှည့်ရန်',
+                tooltip: '180° လှည့်ရန်',
                 active: state.flipTopPanel,
-                icon: Icons.screen_rotation,
+                icon: Icons.screen_rotation_outlined,
                 onPressed: ctrl.toggleFlipTop,
               ),
             ],
           ),
-          const SizedBox(height: 6),
-
-          // Context Mode Strip (Daily / Medical / Work) + Tone & Gender Guard
-          Row(
-            children: [
-              ...TranslateContext.values.map((ctx) {
-                final selected = state.contextMode == ctx;
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: GestureDetector(
-                      onTap: () => ctrl.setContextMode(ctx),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? SakarColors.sakarJade.withValues(alpha: 0.25)
-                              : SakarColors.slateSurface,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: selected
-                                ? SakarColors.jadeGlow
-                                : SakarColors.hairlineDark,
-                          ),
-                        ),
-                        child: Text(
-                          ctx.label,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight:
-                                selected ? FontWeight.w700 : FontWeight.w500,
-                            color: selected ? SakarColors.jadeGlow : Colors.white60,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }),
-              // Tone toggle (Polite vs Casual)
-              GestureDetector(
-                onTap: ctrl.toggleToneMode,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: SakarColors.slateElevated,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: SakarColors.hairlineDark),
-                  ),
-                  child: Text(
-                    state.toneMode == 'polite' ? '🙏 ယဉ်ကျေး' : '😊 ရင်းနှီး',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: SakarColors.amberSubtitle,
-                    ),
-                  ),
-                ),
-              ),
-              if (state.foreignLang.apiCode == 'th' &&
-                  state.toneMode == 'polite') ...[
-                const SizedBox(width: 4),
-                GestureDetector(
-                  onTap: ctrl.toggleSpeakerGender,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: SakarColors.bridgeCobalt.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: SakarColors.cobaltGlow),
-                    ),
-                    child: Text(
-                      state.speakerGender == 'male' ? 'ครับ' : 'ค่ะ',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: SakarColors.cobaltGlow,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
           const SizedBox(height: 8),
 
-          // MAIN CONTENT: Chat Transcript View OR Split-Screen Dual Panel
+          // 2. Clean Context & Tone Strip (Zero Emojis)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ...TranslateContext.values.map((ctx) {
+                  final selected = state.contextMode == ctx;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: _FilterPill(
+                      label: ctx.label,
+                      selected: selected,
+                      onTap: () => ctrl.setContextMode(ctx),
+                    ),
+                  );
+                }),
+                Container(
+                  width: 1,
+                  height: 16,
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  color: SakarColors.hairlineDark,
+                ),
+                const SizedBox(width: 4),
+                _FilterPill(
+                  label: state.toneMode == 'polite' ? 'ယဉ်ကျေး' : 'ရင်းနှီး',
+                  selected: state.toneMode == 'polite',
+                  onTap: ctrl.toggleToneMode,
+                ),
+                if (state.foreignLang.apiCode == 'th' &&
+                    state.toneMode == 'polite') ...[
+                  const SizedBox(width: 6),
+                  _FilterPill(
+                    label: state.speakerGender == 'male' ? 'ครับ' : 'ค่ะ',
+                    selected: true,
+                    onTap: ctrl.toggleSpeakerGender,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // 3. Main Content: Chat View OR Refined Dual Panels
           if (_chatView)
-            Expanded(
-              child: _buildChatTranscript(context, state, ctrl),
-            )
+            Expanded(child: _buildChatTranscript(context, state, ctrl))
           else ...[
-            // TOP HALF: Foreign Language (Bridge Cobalt Accent + Pronunciation Guide)
+            // Foreign Language Panel
             Expanded(
               child: Transform.rotate(
                 angle: state.flipTopPanel ? math.pi : 0,
                 child: Container(
                   decoration: BoxDecoration(
                     color: SakarColors.slateSurface,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(16),
                     border: Border.all(
                       color: state.activeMic == ActiveMic.foreign
-                          ? SakarColors.cobaltGlow
+                          ? SakarColors.jadeGlow
                           : SakarColors.hairlineDark,
                       width: state.activeMic == ActiveMic.foreign ? 1.5 : 1,
                     ),
                   ),
-                  padding: const EdgeInsets.fromLTRB(14, 8, 8, 10),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
                         children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: SakarColors.cobaltGlow,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
                           Text(
-                            '${state.foreignLang.flag} ${state.foreignLang.nativeName}',
+                            state.foreignLang.nativeName,
                             style: const TextStyle(
-                              fontSize: 13,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: Colors.white70,
+                              letterSpacing: 0.3,
+                              color: SakarColors.textSecondary,
                             ),
                           ),
                           const Spacer(),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'AI ရှင်းပြချက် (Understand)',
-                            icon: const Icon(
-                              Icons.lightbulb_outline_rounded,
-                              size: 19,
-                              color: SakarColors.warmAmber,
-                            ),
+                          _PanelIcon(
+                            tooltip: 'AI ရှင်းပြချက်',
+                            icon: Icons.auto_awesome_outlined,
+                            color: state.foreignText.isEmpty
+                                ? SakarColors.textMuted
+                                : SakarColors.jadeGlow,
                             onPressed: state.foreignText.isEmpty
                                 ? null
                                 : () => showUnderstandSheet(
@@ -290,23 +246,20 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                                       contextMode: state.contextMode.apiValue,
                                     ),
                           ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
+                          _PanelIcon(
                             tooltip: '0.75x ဖြည်းဖြည်းဖတ်ရန်',
-                            icon: const Icon(Icons.slow_motion_video, size: 19),
+                            icon: Icons.slow_motion_video_rounded,
                             onPressed: () =>
                                 ctrl.speakForeign(overrideSpeed: 0.75),
                           ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'အသံပြန်ဖွင့်ရန်',
-                            icon: const Icon(Icons.volume_up, size: 20),
+                          _PanelIcon(
+                            tooltip: 'အသံဖွင့်ရန်',
+                            icon: Icons.volume_up_outlined,
                             onPressed: () => ctrl.speakForeign(),
                           ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'မျက်နှာပြင်အပြည့်ပြရန်',
-                            icon: const Icon(Icons.fullscreen, size: 20),
+                          _PanelIcon(
+                            tooltip: 'မျက်နှာပြင်အပြည့်',
+                            icon: Icons.open_in_full_rounded,
                             onPressed: () => _openFullscreen(
                               state.foreignText,
                               state.foreignLang,
@@ -314,7 +267,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                           ),
                         ],
                       ),
-                      const Divider(height: 8),
+                      const Divider(height: 10),
                       Expanded(
                         child: SingleChildScrollView(
                           child: Column(
@@ -322,36 +275,27 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                             children: [
                               Text(
                                 state.foreignText.isEmpty
-                                    ? '${state.foreignLang.nativeName} စကားပြောရန် (သို့) 🔴 Live နှိပ်ပါ…'
+                                    ? '${state.foreignLang.nativeName} စကားပြောရန် (သို့) Live နှိပ်ပါ'
                                     : state.foreignText,
                                 style: TextStyle(
-                                  fontSize: 21,
-                                  height: 1.35,
+                                  fontSize: 19,
+                                  height: 1.45,
+                                  fontWeight: FontWeight.w500,
                                   color: state.foreignText.isEmpty
-                                      ? Colors.white38
-                                      : Colors.white,
+                                      ? SakarColors.textMuted
+                                      : SakarColors.textPrimary,
                                 ),
                               ),
                               if (state.foreignPronunciation != null &&
                                   state.foreignPronunciation!.isNotEmpty) ...[
-                                const SizedBox(height: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: SakarColors.bridgeCobalt
-                                        .withValues(alpha: 0.45),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    '🗣️ ${state.foreignPronunciation!}',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      color: SakarColors.cobaltGlow,
-                                      fontWeight: FontWeight.w500,
-                                    ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  state.foreignPronunciation!,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    height: 1.4,
+                                    color: SakarColors.jadeTint,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ],
@@ -367,22 +311,22 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
 
             if (state.isTranslating)
               const Padding(
-                padding: EdgeInsets.symmetric(vertical: 4),
+                padding: EdgeInsets.symmetric(vertical: 5),
                 child: LinearProgressIndicator(
-                  minHeight: 3,
+                  minHeight: 2,
                   color: SakarColors.jadeGlow,
                   backgroundColor: SakarColors.slateElevated,
                 ),
               )
             else
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
 
-            // BOTTOM HALF: Myanmar Subtitle Panel (Sakar Jade + Warm Amber)
+            // Myanmar Panel
             Expanded(
               child: Container(
                 decoration: BoxDecoration(
                   color: SakarColors.slateSurface,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: state.activeMic == ActiveMic.myanmar
                         ? SakarColors.jadeGlow
@@ -390,67 +334,57 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                     width: state.activeMic == ActiveMic.myanmar ? 1.5 : 1,
                   ),
                 ),
-                padding: const EdgeInsets.fromLTRB(14, 8, 8, 10),
+                padding: const EdgeInsets.fromLTRB(16, 10, 8, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
                       children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                            color: SakarColors.jadeGlow,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
                         const Text(
-                          '🇲🇲 မြန်မာ (စာတန်း)',
+                          'မြန်မာ',
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: Colors.white70,
+                            color: SakarColors.textSecondary,
                           ),
                         ),
-                        if (state.lastWasCached && state.myanmarText.isNotEmpty) ...[
-                          const SizedBox(width: 6),
+                        if (state.lastWasCached &&
+                            state.myanmarText.isNotEmpty) ...[
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 6,
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: SakarColors.cacheMint.withValues(alpha: 0.2),
+                              color: SakarColors.slateElevated,
                               borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: SakarColors.hairlineDark),
                             ),
                             child: const Text(
                               'Cached',
                               style: TextStyle(
-                                color: SakarColors.cacheMint,
+                                color: SakarColors.textSecondary,
                                 fontSize: 10,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ),
                         ],
                         const Spacer(),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
+                        _PanelIcon(
                           tooltip: 'စာလုံးသေး',
-                          icon: const Icon(Icons.text_decrease, size: 19),
+                          icon: Icons.text_decrease_rounded,
                           onPressed: () => ctrl.adjustBurmeseFontSize(-2),
                         ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
+                        _PanelIcon(
                           tooltip: 'စာလုံးကြီး',
-                          icon: const Icon(Icons.text_increase, size: 19),
+                          icon: Icons.text_increase_rounded,
                           onPressed: () => ctrl.adjustBurmeseFontSize(2),
                         ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: 'Copy ကူးရန်',
-                          icon: const Icon(Icons.copy, size: 18),
+                        _PanelIcon(
+                          tooltip: 'Copy',
+                          icon: Icons.copy_rounded,
                           onPressed: state.myanmarText.isEmpty
                               ? null
                               : () {
@@ -459,16 +393,15 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                                   );
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
-                                      content: Text('မြန်မာစာ Copy ကူးပြီးပါပြီ'),
+                                      content: Text('Copy ကူးပြီးပါပြီ'),
                                       duration: Duration(seconds: 1),
                                     ),
                                   );
                                 },
                         ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: 'မျက်နှာပြင်အပြည့်ပြရန်',
-                          icon: const Icon(Icons.fullscreen, size: 20),
+                        _PanelIcon(
+                          tooltip: 'မျက်နှာပြင်အပြည့်',
+                          icon: Icons.open_in_full_rounded,
                           onPressed: () => _openFullscreen(
                             state.myanmarText,
                             AppLanguages.myanmar,
@@ -476,20 +409,20 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         ),
                       ],
                     ),
-                    const Divider(height: 8),
+                    const Divider(height: 10),
                     Expanded(
                       child: SingleChildScrollView(
                         child: Text(
                           state.myanmarText.isEmpty
-                              ? 'မြန်မာစာတန်း ဒီမှာ ပေါ်ပါမည်…'
+                              ? 'မြန်မာဘာသာပြန် ဒီမှာ ပေါ်ပါမည်'
                               : state.myanmarText,
                           style: TextStyle(
                             fontSize: state.burmeseFontSize,
-                            height: 1.5,
-                            fontWeight: FontWeight.w600,
+                            height: 1.6,
+                            fontWeight: FontWeight.w500,
                             color: state.myanmarText.isEmpty
-                                ? Colors.white38
-                                : SakarColors.amberSubtitle,
+                                ? SakarColors.textMuted
+                                : SakarColors.textPrimary,
                           ),
                         ),
                       ),
@@ -502,11 +435,11 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
 
           if (state.errorMessage != null)
             Padding(
-              padding: const EdgeInsets.only(top: 5),
+              padding: const EdgeInsets.only(top: 6),
               child: Text(
                 state.errorMessage!,
                 style: const TextStyle(
-                  color: SakarColors.warmAmber,
+                  color: SakarColors.recordingCoral,
                   fontSize: 12,
                 ),
                 maxLines: 2,
@@ -514,114 +447,100 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
               ),
             ),
 
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
 
-          // Bidirectional + Auto-Detect Paste/Type Bar
+          // 4. Minimalist Input Bar
           Row(
             children: [
               InkWell(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
                 onTap: _cycleDirection,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 10,
+                    horizontal: 10,
+                    vertical: 11,
                   ),
                   decoration: BoxDecoration(
-                    color: SakarColors.slateElevated,
-                    borderRadius: BorderRadius.circular(12),
+                    color: SakarColors.slateSurface,
+                    borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: SakarColors.hairlineDark),
                   ),
                   child: Text(
                     dirLabel,
                     style: const TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: SakarColors.jadeGlow,
+                      fontWeight: FontWeight.w600,
+                      color: SakarColors.textSecondary,
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Expanded(
                 child: TextField(
                   controller: _writeController,
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _submitTyped(),
-                  style: const TextStyle(fontSize: 14),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: SakarColors.textPrimary,
+                  ),
                   decoration: InputDecoration(
                     hintText: _typeDirection == _TypeDirection.myToForeign
-                        ? 'မြန်မာလို စာရိုက်/Paste လုပ်ပါ…'
-                        : 'စာရိုက်/Paste လုပ်ပါ (Auto/Foreign)…',
-                    hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
+                        ? 'မြန်မာလို စာရိုက်/Paste လုပ်ပါ'
+                        : 'စာရိုက်/Paste လုပ်ပါ',
+                    hintStyle: const TextStyle(
+                      color: SakarColors.textMuted,
+                      fontSize: 13,
+                    ),
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
+                      horizontal: 14,
                       vertical: 11,
                     ),
                     filled: true,
-                    fillColor: SakarColors.slateElevated,
+                    fillColor: SakarColors.slateSurface,
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: SakarColors.hairlineDark),
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide:
+                          const BorderSide(color: SakarColors.hairlineDark),
                     ),
                     focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                       borderSide: const BorderSide(color: SakarColors.jadeGlow),
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: SakarColors.jadeGlow,
-                  foregroundColor: SakarColors.obsidianCanvas,
-                  padding: const EdgeInsets.all(11),
-                  minimumSize: const Size(44, 44),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                style: IconButton.styleFrom(
+                  backgroundColor: SakarColors.slateElevated,
+                  foregroundColor: SakarColors.jadeGlow,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: SakarColors.hairlineDark),
                   ),
                 ),
                 onPressed: _submitTyped,
-                child: const Icon(Icons.send_rounded, size: 19),
+                icon: const Icon(Icons.arrow_upward_rounded, size: 20),
               ),
             ],
           ),
 
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
 
-          // Action Bar: Foreign Mic | 🔴 LIVE PING-PONG | Myanmar Mic
+          // 5. Studio-Grade Voice Dock (Neutral Tonal Sides + Single Jade/Red Live Center)
           Row(
             children: [
               Expanded(
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    backgroundColor: state.activeMic == ActiveMic.foreign
-                        ? SakarColors.recordingCoral
-                        : SakarColors.cobaltActive,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(15),
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                child: _MicButton(
+                  label: state.foreignLang.shortCode,
+                  isRecording: state.activeMic == ActiveMic.foreign,
                   onPressed: () => ctrl.toggleMic(ActiveMic.foreign),
-                  icon: Icon(
-                    state.activeMic == ActiveMic.foreign
-                        ? Icons.stop_rounded
-                        : Icons.mic_rounded,
-                    size: 18,
-                  ),
-                  label: Text('${state.foreignLang.shortCode} ပြော'),
                 ),
               ),
-              const SizedBox(width: 8),
-              // Center Ping-Pong Live Interpreter Button
+              const SizedBox(width: 10),
               Expanded(
                 flex: 1,
                 child: FilledButton.icon(
@@ -629,53 +548,34 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     backgroundColor: state.liveModeActive
                         ? SakarColors.recordingCoral
-                        : SakarColors.warmAmber,
-                    foregroundColor: state.liveModeActive
-                        ? Colors.white
-                        : SakarColors.obsidianCanvas,
+                        : SakarColors.sakarJade,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(15),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                     textStyle: const TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.4,
                     ),
                   ),
                   onPressed: ctrl.toggleLiveMode,
                   icon: Icon(
                     state.liveModeActive
-                        ? Icons.stop_circle_outlined
-                        : Icons.graphic_eq_rounded,
-                    size: 19,
-                  ),
-                  label: Text(state.liveModeActive ? 'Stop' : 'LIVE'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    backgroundColor: state.activeMic == ActiveMic.myanmar
-                        ? SakarColors.recordingCoral
-                        : SakarColors.sakarJade,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(15),
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  onPressed: () => ctrl.toggleMic(ActiveMic.myanmar),
-                  icon: Icon(
-                    state.activeMic == ActiveMic.myanmar
                         ? Icons.stop_rounded
-                        : Icons.mic_rounded,
+                        : Icons.graphic_eq_rounded,
                     size: 18,
                   ),
-                  label: const Text('မြန်မာ'),
+                  label: Text(state.liveModeActive ? 'Stop' : 'Live'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _MicButton(
+                  label: 'မြန်မာ',
+                  isRecording: state.activeMic == ActiveMic.myanmar,
+                  onPressed: () => ctrl.toggleMic(ActiveMic.myanmar),
                 ),
               ),
             ],
@@ -695,11 +595,15 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.forum_outlined, size: 46, color: Colors.white24),
+            Icon(
+              Icons.graphic_eq_rounded,
+              size: 40,
+              color: SakarColors.textMuted,
+            ),
             SizedBox(height: 10),
             Text(
-              'LIVE နှိပ်ပြီး အပြန်အလှန် စကားပြောကြည့်ပါ',
-              style: TextStyle(color: Colors.white60, fontSize: 14),
+              'Live နှိပ်ပြီး အပြန်အလှန် စကားပြောကြည့်ပါ',
+              style: TextStyle(color: SakarColors.textSecondary, fontSize: 13),
             ),
           ],
         ),
@@ -712,7 +616,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
           const Padding(
             padding: EdgeInsets.only(bottom: 6),
             child: LinearProgressIndicator(
-              minHeight: 3,
+              minHeight: 2,
               color: SakarColors.jadeGlow,
               backgroundColor: SakarColors.slateElevated,
             ),
@@ -722,9 +626,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
             reverse: true,
             padding: const EdgeInsets.symmetric(vertical: 4),
             itemCount: state.liveTranscript.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, idx) {
-              final turn = state.liveTranscript[state.liveTranscript.length - 1 - idx];
+              final turn =
+                  state.liveTranscript[state.liveTranscript.length - 1 - idx];
               final alignRight = turn.isFromMyanmar;
               return Align(
                 alignment:
@@ -733,16 +638,16 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   constraints: BoxConstraints(
                     maxWidth: MediaQuery.of(context).size.width * 0.84,
                   ),
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: alignRight
-                        ? SakarColors.sakarJade.withValues(alpha: 0.25)
-                        : SakarColors.bridgeCobalt.withValues(alpha: 0.35),
+                        ? SakarColors.sakarJade.withValues(alpha: 0.14)
+                        : SakarColors.slateSurface,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
                       color: alignRight
-                          ? SakarColors.jadeGlow.withValues(alpha: 0.5)
-                          : SakarColors.cobaltGlow.withValues(alpha: 0.5),
+                          ? SakarColors.jadeGlow.withValues(alpha: 0.35)
+                          : SakarColors.hairlineDark,
                     ),
                   ),
                   child: Column(
@@ -752,28 +657,27 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         turn.sourceText,
                         style: const TextStyle(
                           fontSize: 13,
-                          color: Colors.white70,
+                          color: SakarColors.textSecondary,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 6),
                       Text(
                         turn.translatedText,
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          color: alignRight
-                              ? Colors.white
-                              : SakarColors.amberSubtitle,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          height: 1.5,
+                          fontWeight: FontWeight.w500,
+                          color: SakarColors.textPrimary,
                         ),
                       ),
                       if (turn.pronunciation != null &&
                           turn.pronunciation!.isNotEmpty) ...[
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 5),
                         Text(
-                          '🗣️ ${turn.pronunciation!}',
+                          turn.pronunciation!,
                           style: const TextStyle(
                             fontSize: 12,
-                            color: SakarColors.cobaltGlow,
+                            color: SakarColors.jadeTint,
                           ),
                         ),
                       ],
@@ -789,9 +693,9 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                             child: const Padding(
                               padding: EdgeInsets.all(4),
                               child: Icon(
-                                Icons.volume_up_rounded,
-                                size: 18,
-                                color: SakarColors.jadeGlow,
+                                Icons.volume_up_outlined,
+                                size: 17,
+                                color: SakarColors.textSecondary,
                               ),
                             ),
                           ),
@@ -805,6 +709,122 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _MicButton extends StatelessWidget {
+  final String label;
+  final bool isRecording;
+  final VoidCallback onPressed;
+
+  const _MicButton({
+    required this.label,
+    required this.isRecording,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        backgroundColor: isRecording
+            ? SakarColors.recordingCoral
+            : SakarColors.slateSurface,
+        foregroundColor:
+            isRecording ? Colors.white : SakarColors.textPrimary,
+        side: BorderSide(
+          color: isRecording
+              ? SakarColors.recordingCoral
+              : SakarColors.hairlineDark,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+        textStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      onPressed: onPressed,
+      icon: Icon(
+        isRecording ? Icons.stop_rounded : Icons.mic_none_rounded,
+        size: 18,
+      ),
+      label: Text(label),
+    );
+  }
+}
+
+class _FilterPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FilterPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected
+              ? SakarColors.sakarJade.withValues(alpha: 0.16)
+              : SakarColors.slateSurface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected
+                ? SakarColors.jadeGlow.withValues(alpha: 0.5)
+                : SakarColors.hairlineDark,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: selected
+                ? SakarColors.jadeGlow
+                : SakarColors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PanelIcon extends StatelessWidget {
+  final String tooltip;
+  final IconData icon;
+  final Color? color;
+  final VoidCallback? onPressed;
+
+  const _PanelIcon({
+    required this.tooltip,
+    required this.icon,
+    this.color,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      visualDensity: VisualDensity.compact,
+      tooltip: tooltip,
+      icon: Icon(
+        icon,
+        size: 18,
+        color: color ?? SakarColors.textSecondary,
+      ),
+      onPressed: onPressed,
     );
   }
 }
@@ -827,11 +847,13 @@ class _TopIconButton extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: active
-            ? SakarColors.sakarJade.withValues(alpha: 0.25)
+            ? SakarColors.sakarJade.withValues(alpha: 0.16)
             : SakarColors.slateSurface,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(11),
         border: Border.all(
-          color: active ? SakarColors.jadeGlow : SakarColors.hairlineDark,
+          color: active
+              ? SakarColors.jadeGlow.withValues(alpha: 0.5)
+              : SakarColors.hairlineDark,
         ),
       ),
       child: IconButton(
@@ -839,8 +861,8 @@ class _TopIconButton extends StatelessWidget {
         tooltip: tooltip,
         icon: Icon(
           icon,
-          size: 19,
-          color: active ? SakarColors.jadeGlow : Colors.white70,
+          size: 18,
+          color: active ? SakarColors.jadeGlow : SakarColors.textSecondary,
         ),
         onPressed: onPressed,
       ),

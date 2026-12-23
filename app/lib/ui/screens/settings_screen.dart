@@ -166,14 +166,14 @@ class SettingsScreen extends ConsumerWidget {
                 const SizedBox(height: 12),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: SakarColors.warmAmber,
-                    foregroundColor: SakarColors.obsidianCanvas,
+                    backgroundColor: SakarColors.sakarJade,
+                    foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                     textStyle: const TextStyle(
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
                       fontSize: 14,
                     ),
                   ),

@@ -10,9 +10,9 @@ import '../services/voice_service.dart';
 enum ActiveMic { none, foreign, myanmar }
 
 enum TranslateContext {
-  daily('daily', '💬 နေ့စဉ်'),
-  medical('medical', '🏥 ဆေးရုံ'),
-  work('work', '💼 အလုပ်ခွင်');
+  daily('daily', 'နေ့စဉ်'),
+  medical('medical', 'ဆေးရုံ'),
+  work('work', 'အလုပ်ခွင်');
 
   final String apiValue;
   final String label;
@@ -74,7 +74,7 @@ class TranslatorState {
     this.contextMode = TranslateContext.daily,
     this.liveTranscript = const [],
     this.ttsSpeed = 1.0,
-    this.burmeseFontSize = 26.0,
+    this.burmeseFontSize = 20.0,
     this.errorMessage,
     this.lastWasCached = false,
     this.adFreeActive = false,
@@ -170,7 +170,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     final tone = prefs.getString('tone_mode') ?? 'polite';
     final gender = prefs.getString('speaker_gender') ?? 'male';
     final speed = prefs.getDouble('tts_speed') ?? 1.0;
-    final fontSize = prefs.getDouble('my_font_size') ?? 26.0;
+    final fontSize = prefs.getDouble('my_font_size') ?? 20.0;
     state = state.copyWith(
       foreignLang: AppLanguages.byApiCode(langCode),
       autoSpeakForeign: autoSpeak,
