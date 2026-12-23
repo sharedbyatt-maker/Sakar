@@ -6,7 +6,7 @@ class AppConfig {
   // Inject via --dart-define=WORKER_BASE_URL=... --dart-define=APP_API_TOKEN=...
   static const String workerBaseUrl = String.fromEnvironment(
     'WORKER_BASE_URL',
-    defaultValue: 'https://sakar-api.YOUR_SUBDOMAIN.workers.dev',
+    defaultValue: 'https://sakar-api.sharedbyatt.workers.dev',
   );
   static const String appApiToken = String.fromEnvironment(
     'APP_API_TOKEN',
