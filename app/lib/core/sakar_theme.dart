@@ -14,7 +14,9 @@ class SakarColors {
   static const Color dockSurface = Color(0xFF0F1E24);
   static const Color slateSurface = Color(0xFF102026);
   static const Color slateElevated = Color(0xFF162C34);
-  static const Color hairlineDark = Color(0x14FFFFFF); // ~8% white subtle hairline
+  static const Color hairlineDark = Color(0x0FFFFFFF); // ~6% white ultra-subtle hairline
+  static const Color elevatedTeal = Color(0xFF112A30);
+  static const double dockClearance = 112;
   static const Color subtleBorder = Color(0x0FFFFFFF); // ~6% white ultra-subtle hairline
 
   // Typography Neutrals

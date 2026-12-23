@@ -6,18 +6,20 @@ import '../../data/local_db.dart';
 import '../../state/translator_controller.dart';
 import 'history_screen.dart';
 
-/// Compact Bento Home Dashboard with top radial glow, 2-column Bento grid,
+/// Compact Bento Home Dashboard with subtle tonal elevation, Quick Starter scenarios,
 /// and Recent 3 translations from SQLite.
 class HomeDashboardScreen extends ConsumerWidget {
   final VoidCallback onOpenLive;
   final VoidCallback onOpenOcr;
   final VoidCallback onOpenType;
+  final VoidCallback onOpenPhrasebook;
 
   const HomeDashboardScreen({
     super.key,
     required this.onOpenLive,
     required this.onOpenOcr,
     required this.onOpenType,
+    required this.onOpenPhrasebook,
   });
 
   @override
@@ -29,7 +31,7 @@ class HomeDashboardScreen extends ConsumerWidget {
     return Container(
       decoration: SakarColors.topGlowBackground,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, SakarColors.dockClearance),
         children: [
           // 1. Compact Header
           Row(
@@ -60,9 +62,12 @@ class HomeDashboardScreen extends ConsumerWidget {
               const Spacer(),
               Container(
                 decoration: BoxDecoration(
-                  color: SakarColors.slateSurface,
+                  color: SakarColors.foreignCard,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: SakarColors.hairlineDark),
+                  border: Border.all(
+                    color: SakarColors.subtleBorder,
+                    width: 0.5,
+                  ),
                 ),
                 child: IconButton(
                   tooltip: 'မှတ်တမ်းအားလုံး',
@@ -87,13 +92,13 @@ class HomeDashboardScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 18),
 
-          // 2. Bento Action Grid (55% Left Hero | 45% Right Stacked)
+          // 2. Bento Action Grid (55% Left Tonal Hero | 45% Right Stacked)
           SizedBox(
             height: 206,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Left Hero Card (~55%): LIVE စကားပြန်
+                // Left Hero Card (~55%): subtle tonal teal-tinted fill (#112A30), no harsh border
                 Expanded(
                   flex: 55,
                   child: GestureDetector(
@@ -106,28 +111,29 @@ class HomeDashboardScreen extends ConsumerWidget {
                     child: Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF13333A), SakarColors.slateSurface],
-                        ),
+                        color: SakarColors.elevatedTeal,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: SakarColors.jadeGlow.withValues(alpha: 0.4),
+                          color: SakarColors.subtleBorder,
+                          width: 0.5,
                         ),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Container(
-                            width: 42,
-                            height: 42,
+                            width: 44,
+                            height: 44,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: SakarColors.jadeGlow.withValues(alpha: 0.16),
-                              border: Border.all(
-                                color: SakarColors.jadeGlow.withValues(alpha: 0.5),
-                              ),
+                              color: SakarColors.jadeGlow.withValues(alpha: 0.14),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: SakarColors.jadeGlow
+                                      .withValues(alpha: 0.22),
+                                  blurRadius: 12,
+                                ),
+                              ],
                             ),
                             child: const Icon(
                               Icons.graphic_eq_rounded,
@@ -207,9 +213,44 @@ class HomeDashboardScreen extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 20),
 
-          // 3. Recent Activities Header
+          // 3. Quick Starter Scenario Pills
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _ScenarioPill(
+                  label: '🏥 ဆေးရုံ',
+                  onTap: () {
+                    ctrl.setContextMode(TranslateContext.medical);
+                    onOpenLive();
+                  },
+                ),
+                const SizedBox(width: 8),
+                _ScenarioPill(
+                  label: '🚕 တက္ကစီ',
+                  onTap: onOpenPhrasebook,
+                ),
+                const SizedBox(width: 8),
+                _ScenarioPill(
+                  label: '🍜 စားသောက်ဆိုင်',
+                  onTap: onOpenPhrasebook,
+                ),
+                const SizedBox(width: 8),
+                _ScenarioPill(
+                  label: '💼 အလုပ်ခွင်',
+                  onTap: () {
+                    ctrl.setContextMode(TranslateContext.work);
+                    onOpenLive();
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          // 4. Recent Activities Header
           Row(
             children: [
               const Text(
@@ -251,19 +292,44 @@ class HomeDashboardScreen extends ConsumerWidget {
               final items = (snap.data ?? const <HistoryItem>[]).take(3).toList();
               if (items.isEmpty) {
                 return Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: SakarColors.slateSurface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: SakarColors.hairlineDark),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 20,
                   ),
-                  child: const Text(
-                    'ဘာသာပြန် မှတ်တမ်း မရှိသေးပါ — LIVE စကားပြန် သို့မဟုတ် စာရိုက်ပြီး စတင်နိုင်ပါသည်။',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: SakarColors.textSecondary,
-                      height: 1.5,
+                  decoration: BoxDecoration(
+                    color: SakarColors.foreignCard,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: SakarColors.subtleBorder,
+                      width: 0.5,
                     ),
+                  ),
+                  child: const Column(
+                    children: [
+                      Icon(
+                        Icons.history_toggle_off_rounded,
+                        size: 28,
+                        color: SakarColors.textMuted,
+                      ),
+                      SizedBox(height: 8),
+                      Text(
+                        'ဘာသာပြန် မှတ်တမ်း မရှိသေးပါ',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          color: SakarColors.textSecondary,
+                        ),
+                      ),
+                      SizedBox(height: 3),
+                      Text(
+                        'LIVE စကားပြန် သို့မဟုတ် အပေါ်မှ အခြေအနေတစ်ခု ရွေးစတင်ပါ',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: SakarColors.textMuted,
+                        ),
+                      ),
+                    ],
                   ),
                 );
               }
@@ -274,9 +340,12 @@ class HomeDashboardScreen extends ConsumerWidget {
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Container(
                       decoration: BoxDecoration(
-                        color: SakarColors.slateSurface,
+                        color: SakarColors.foreignCard,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: SakarColors.hairlineDark),
+                        border: Border.all(
+                          color: SakarColors.subtleBorder,
+                          width: 0.5,
+                        ),
                       ),
                       child: ListTile(
                         contentPadding: const EdgeInsets.symmetric(
@@ -331,6 +400,37 @@ class HomeDashboardScreen extends ConsumerWidget {
   }
 }
 
+class _ScenarioPill extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+
+  const _ScenarioPill({required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: SakarColors.burmeseCard,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: SakarColors.subtleBorder, width: 0.5),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+            color: SakarColors.textPrimary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _BentoSmallCard extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -352,9 +452,9 @@ class _BentoSmallCard extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: SakarColors.slateSurface,
+          color: SakarColors.foreignCard,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: SakarColors.hairlineDark),
+          border: Border.all(color: SakarColors.subtleBorder, width: 0.5),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

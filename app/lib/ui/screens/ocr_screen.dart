@@ -204,7 +204,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
     return Container(
       decoration: SakarColors.topGlowBackground,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 112),
         children: [
           // 1. Compact Header
           Row(
@@ -240,7 +240,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                   border: Border.all(color: SakarColors.hairlineDark),
                 ),
                 child: Text(
-                  usesVision ? 'AI Vision' : 'On-Device',
+                  usesVision ? 'Gemini Vision' : 'ML Kit · On-Device',
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -288,13 +288,19 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                     ),
                   ),
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12),
-                  child: Icon(
-                    Icons.arrow_forward_rounded,
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'ဘာသာစကား ပြောင်းလဲရန်',
+                  icon: const Icon(
+                    Icons.swap_horiz_rounded,
                     color: SakarColors.jadeGlow,
-                    size: 18,
+                    size: 22,
                   ),
+                  onPressed: () => setState(() {
+                    final tmp = _sourceLang;
+                    _sourceLang = _targetLang;
+                    _targetLang = tmp;
+                  }),
                 ),
                 Expanded(
                   child: DropdownButtonHideUnderline(

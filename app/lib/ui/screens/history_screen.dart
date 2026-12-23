@@ -106,7 +106,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 );
               }
               return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 112),
                 itemCount: items.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {

@@ -14,7 +14,7 @@ class SettingsScreen extends ConsumerWidget {
     return Container(
       decoration: SakarColors.topGlowBackground,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, SakarColors.dockClearance),
         children: [
           const Text(
             'ဆက်တင်များ',
@@ -27,20 +27,20 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
 
-          // Section 1: Voice & Translation (Apple-style grouped card)
+          // Section 1: Voice & Translation (Tonal #102026 card, no thick border)
           const _SectionLabel('အသံနှင့် ဘာသာပြန်'),
           const SizedBox(height: 6),
           Container(
             decoration: BoxDecoration(
-              color: SakarColors.slateSurface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: SakarColors.hairlineDark),
+              color: SakarColors.foreignCard,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: SakarColors.subtleBorder, width: 0.5),
             ),
             child: Column(
               children: [
                 _ToggleRow(
                   title: 'အလိုအလျောက် အသံထွက်',
-                  subtitle: 'EN / TH / JP / CN ဘာသာပြန်ပြီးတာနဲ့ အသံဖွင့်မည်',
+                  subtitle: 'EN / TH / JP / CN ဘာသာပြန်ပြီးတာနဲ့ အလိုလို အသံဖွင့်',
                   value: state.autoSpeakForeign,
                   onChanged: ctrl.setAutoSpeak,
                 ),
@@ -83,8 +83,7 @@ class SettingsScreen extends ConsumerWidget {
                         padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
                           color: SakarColors.obsidianCanvas,
-                          borderRadius: BorderRadius.circular(11),
-                          border: Border.all(color: SakarColors.hairlineDark),
+                          borderRadius: BorderRadius.circular(16),
                         ),
                         child: Row(
                           children: [
@@ -119,58 +118,82 @@ class SettingsScreen extends ConsumerWidget {
           const SizedBox(height: 6),
           Container(
             decoration: BoxDecoration(
-              color: SakarColors.slateSurface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: SakarColors.hairlineDark),
+              color: SakarColors.foreignCard,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: SakarColors.subtleBorder, width: 0.5),
             ),
             child: Column(
               children: [
-                ListTile(
-                  dense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  title: Text(
-                    state.adFreeActive
-                        ? 'ကြော်ငြာမပါ Mode ဖွင့်ထားသည်'
-                        : 'မိနစ် ၃၀ ကြော်ငြာပိတ်ရန်',
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: SakarColors.textPrimary,
-                    ),
-                  ),
-                  subtitle: const Text(
-                    'ဗီဒီယိုကြော်ငြာ ၁ ခုကြည့်ပြီး မိနစ် ၃၀ ပိတ်နိုင်သည်',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: SakarColors.textSecondary,
-                    ),
-                  ),
-                  trailing: TextButton(
-                    onPressed: state.adFreeActive
-                        ? null
-                        : () async {
-                            final shown = await ctrl.activateRewardedAdFree();
-                            if (!shown && context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'ကြော်ငြာ အဆင်သင့်မဖြစ်သေးပါ — ခဏနေမှ ပြန်နှိပ်ပါ။',
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                    child: Text(
-                      state.adFreeActive ? 'ဖွင့်ပြီး' : 'ဖွင့်မည်',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: SakarColors.jadeGlow,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              state.adFreeActive
+                                  ? 'ကြော်ငြာမပါ Mode ဖွင့်ထားသည်'
+                                  : 'မိနစ် ၃၀ ကြော်ငြာပိတ်ရန်',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: SakarColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            const Text(
+                              'ဗီဒီယို ၁ ခုကြည့်ပြီး မိနစ် ၃၀ ကြော်ငြာပိတ်ပါ',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: SakarColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      GestureDetector(
+                        onTap: state.adFreeActive
+                            ? null
+                            : () async {
+                                final shown =
+                                    await ctrl.activateRewardedAdFree();
+                                if (!shown && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'ကြော်ငြာ အဆင်သင့်မဖြစ်သေးပါ — ခဏနေမှ ပြန်နှိပ်ပါ။',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: state.adFreeActive
+                                ? SakarColors.slateElevated
+                                : SakarColors.sakarJade.withValues(alpha: 0.32),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Text(
+                            state.adFreeActive ? 'ဖွင့်ပြီး' : 'ဖွင့်မည်',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: state.adFreeActive
+                                  ? SakarColors.textMuted
+                                  : SakarColors.jadeGlow,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
@@ -322,11 +345,10 @@ class _SpeedPill extends StatelessWidget {
           duration: const Duration(milliseconds: 150),
           padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
-            color: selected ? SakarColors.slateElevated : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            border: selected
-                ? Border.all(color: SakarColors.jadeGlow.withValues(alpha: 0.5))
-                : null,
+            color: selected
+                ? SakarColors.sakarJade.withValues(alpha: 0.35)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(13),
           ),
           child: Text(
             label,

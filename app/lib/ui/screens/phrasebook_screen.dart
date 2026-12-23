@@ -34,54 +34,73 @@ class _PhrasebookScreenState extends ConsumerState<PhrasebookScreen> {
         Widget buildPhraseCard(PhraseItem item) {
           final myText = item.textFor('my');
           final targetText = item.textFor(foreignLang.apiCode);
-          return Card(
-            child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 6,
-              ),
-              title: Text(
-                myText,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              subtitle: Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  targetText,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    color: SakarColors.jadeTint,
+          return Material(
+            color: SakarColors.foreignCard,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => FullscreenCardScreen(
+                      text: targetText,
+                      language: foreignLang,
+                    ),
+                  ),
+                );
+              },
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: SakarColors.subtleBorder,
+                    width: 0.5,
                   ),
                 ),
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'အသံထွက်ရန်',
-                    icon: const Icon(Icons.volume_up_rounded),
-                    onPressed: () => ctrl.speakPhrase(targetText, foreignLang),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'မျက်နှာပြင်အပြည့်',
-                    icon: const Icon(Icons.fullscreen_rounded),
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => FullscreenCardScreen(
-                            text: targetText,
-                            language: foreignLang,
+                padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            myText,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: SakarColors.textPrimary,
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-                ],
+                          const SizedBox(height: 5),
+                          Text(
+                            targetText,
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              color: SakarColors.jadeTint,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'အသံထွက်ရန်',
+                      icon: const Icon(
+                        Icons.volume_up_outlined,
+                        color: SakarColors.textSecondary,
+                        size: 21,
+                      ),
+                      onPressed: () => ctrl.speakPhrase(targetText, foreignLang),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: SakarColors.textMuted,
+                      size: 20,
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -105,7 +124,7 @@ class _PhrasebookScreenState extends ConsumerState<PhrasebookScreen> {
             child: Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                   child: Row(
                     children: [
                       const Text(
@@ -123,9 +142,12 @@ class _PhrasebookScreenState extends ConsumerState<PhrasebookScreen> {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: SakarColors.slateSurface,
+                          color: SakarColors.foreignCard,
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: SakarColors.hairlineDark),
+                          border: Border.all(
+                            color: SakarColors.subtleBorder,
+                            width: 0.5,
+                          ),
                         ),
                         child: Text(
                           foreignLang.shortCode,
@@ -139,67 +161,96 @@ class _PhrasebookScreenState extends ConsumerState<PhrasebookScreen> {
                     ],
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                child: TextField(
-                  onChanged: (v) => setState(() => _query = v),
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    hintText: 'စကားစု ရှာဖွေရန် (ဥပမာ Taxi, ဆေးရုံ)…',
-                    hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
-                    isDense: true,
-                    filled: true,
-                    fillColor: SakarColors.slateElevated,
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: SakarColors.hairlineDark),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: SakarColors.jadeGlow),
-                    ),
-                  ),
-                ),
-              ),
-              if (q.isNotEmpty)
-                Expanded(
-                  child: searchResults.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'ကိုက်ညီသော စကားစု မတွေ့ပါ။',
-                            style: TextStyle(color: Colors.white54),
-                          ),
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.all(12),
-                          itemCount: searchResults.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
-                          itemBuilder: (_, i) => buildPhraseCard(searchResults[i]),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                  child: TextField(
+                    onChanged: (v) => setState(() => _query = v),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(
+                        Icons.search,
+                        size: 20,
+                        color: SakarColors.textMuted,
+                      ),
+                      hintText: 'စကားစု ရှာဖွေရန် (ဥပမာ Taxi, ဆေးရုံ)…',
+                      hintStyle: const TextStyle(
+                        color: SakarColors.textMuted,
+                        fontSize: 13,
+                      ),
+                      isDense: true,
+                      filled: true,
+                      fillColor: SakarColors.foreignCard,
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(
+                          color: SakarColors.subtleBorder,
+                          width: 0.5,
                         ),
-                )
-              else ...[
-                TabBar(
-                  isScrollable: true,
-                  indicatorColor: SakarColors.jadeGlow,
-                  labelColor: SakarColors.jadeGlow,
-                  unselectedLabelColor: Colors.white60,
-                  tabs: categories.map((c) => Tab(text: c.titleMy)).toList(),
-                ),
-                Expanded(
-                  child: TabBarView(
-                    children: categories.map((cat) {
-                      return ListView.separated(
-                        padding: const EdgeInsets.all(12),
-                        itemCount: cat.phrases.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
-                        itemBuilder: (_, i) => buildPhraseCard(cat.phrases[i]),
-                      );
-                    }).toList(),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide:
+                            const BorderSide(color: SakarColors.jadeGlow),
+                      ),
+                    ),
                   ),
                 ),
+                if (q.isNotEmpty)
+                  Expanded(
+                    child: searchResults.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'ကိုက်ညီသော စကားစု မတွေ့ပါ။',
+                              style: TextStyle(color: SakarColors.textSecondary),
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(
+                              14,
+                              10,
+                              14,
+                              SakarColors.dockClearance,
+                            ),
+                            itemCount: searchResults.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (_, i) =>
+                                buildPhraseCard(searchResults[i]),
+                          ),
+                  )
+                else ...[
+                  TabBar(
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
+                    padding: EdgeInsets.zero,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    dividerColor: SakarColors.subtleBorder,
+                    indicatorColor: SakarColors.jadeGlow,
+                    labelColor: SakarColors.jadeGlow,
+                    unselectedLabelColor: SakarColors.textSecondary,
+                    tabs: categories.map((c) => Tab(text: c.titleMy)).toList(),
+                  ),
+                  Expanded(
+                    child: TabBarView(
+                      children: categories.map((cat) {
+                        return ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(
+                            14,
+                            12,
+                            14,
+                            SakarColors.dockClearance,
+                          ),
+                          itemCount: cat.phrases.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (_, i) =>
+                              buildPhraseCard(cat.phrases[i]),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
               ],
-            ],
-          ),
+            ),
           ),
         );
       },

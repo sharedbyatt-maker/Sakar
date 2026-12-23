@@ -64,6 +64,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         onOpenLive: () => _selectTab(2),
         onOpenOcr: () => _selectTab(1),
         onOpenType: () => _selectTab(2),
+        onOpenPhrasebook: () => _selectTab(3),
       ),
       const OcrScreen(),
       const LiveScreen(),
@@ -80,8 +81,17 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             if (!adFree && _bannerLoaded && _banner != null)
               Container(
                 width: double.infinity,
-                color: SakarColors.obsidianCanvas,
-                padding: const EdgeInsets.only(top: 6, bottom: 12),
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.only(top: 6, bottom: 10),
+                decoration: const BoxDecoration(
+                  color: SakarColors.obsidianCanvas,
+                  border: Border(
+                    bottom: BorderSide(
+                      color: SakarColors.subtleBorder,
+                      width: 0.5,
+                    ),
+                  ),
+                ),
                 alignment: Alignment.center,
                 child: SizedBox(
                   width: _banner!.size.width.toDouble(),
@@ -191,7 +201,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                                     : SakarColors.jadeGlow)
                                 .withValues(alpha: 0.45),
                             blurRadius: 16,
-                            spreadRadius: 1,
+                            spreadRadius: liveActive ? 5 : 1,
                             offset: const Offset(0, 3),
                           ),
                         ],

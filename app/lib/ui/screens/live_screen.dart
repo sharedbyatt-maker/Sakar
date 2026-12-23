@@ -22,10 +22,20 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   _TypeDirection _typeDirection = _TypeDirection.myToForeign;
   bool _chatView = false;
   bool _errorDismissed = false;
+  final FocusNode _inputFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _inputFocus.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   void dispose() {
     _writeController.dispose();
+    _inputFocus.dispose();
     super.dispose();
   }
 
@@ -507,7 +517,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                           child: SingleChildScrollView(
                             child: Text(
                               state.myanmarText.isEmpty
-                                  ? 'မြန်မာဘာသာပြန် ဒီမှာ ပေါ်ပါမည်'
+                                  ? 'မြန်မာဘာသာပြန် ဒီမှာ ပေါ်ပါမည်\nအောက်က အလယ်ခလုတ်နှိပ်ပြီး အပြန်အလှန် စကားပြောပါ'
                                   : state.myanmarText,
                               style: TextStyle(
                                 fontSize: state.myanmarText.isEmpty
@@ -619,21 +629,22 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   Expanded(
                     child: TextField(
                       controller: _writeController,
+                      focusNode: _inputFocus,
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _submitTyped(),
                       style: const TextStyle(
                         fontSize: 14,
                         color: SakarColors.textPrimary,
                       ),
-                      decoration: const InputDecoration(
-                        hintText: 'စာရိုက် / Paste…',
-                        hintStyle: TextStyle(
+                      decoration: InputDecoration(
+                        hintText: _inputFocus.hasFocus ? null : 'စာရိုက် / Paste…',
+                        hintStyle: const TextStyle(
                           color: SakarColors.textMuted,
                           fontSize: 13.5,
                         ),
                         border: InputBorder.none,
                         isDense: true,
-                        contentPadding: EdgeInsets.zero,
+                        contentPadding: const EdgeInsets.only(left: 6),
                       ),
                     ),
                   ),
