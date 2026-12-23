@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/languages.dart';
 import '../../core/sakar_theme.dart';
 import '../../state/translator_controller.dart';
+import '../widgets/living_voice_orb.dart';
 import '../widgets/understand_sheet.dart';
 import 'fullscreen_card.dart';
 
@@ -77,12 +78,22 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
       _TypeDirection.autoToMy => 'AUTO',
     };
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      child: Column(
-        children: [
-          // 1. Minimalist Language Bar + View/Flip Controls
-          Row(
+    final orbState = state.isTranslating
+        ? VoiceOrbState.translating
+        : state.activeMic != ActiveMic.none
+            ? VoiceOrbState.listening
+            : state.liveModeActive
+                ? VoiceOrbState.speaking
+                : VoiceOrbState.idle;
+
+    return Container(
+      decoration: SakarColors.topGlowBackground,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+        child: Column(
+          children: [
+            // 1. Minimalist Language Bar + View/Flip Controls
+            Row(
             children: [
               Expanded(
                 child: Container(
@@ -194,7 +205,51 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+
+          // Living Voice Orb + Status
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              LivingVoiceOrb(
+                orbState: orbState,
+                size: 56,
+                onTap: ctrl.toggleLiveMode,
+              ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    state.isTranslating
+                        ? 'ဘာသာပြန်နေသည်…'
+                        : state.activeMic == ActiveMic.myanmar
+                            ? 'မြန်မာ နားထောင်နေသည်'
+                            : state.activeMic == ActiveMic.foreign
+                                ? '${state.foreignLang.shortCode} နားထောင်နေသည်'
+                                : state.liveModeActive
+                                    ? 'LIVE အပြန်အလှန် ဖွင့်ထားသည်'
+                                    : 'MY ⇄ ${state.foreignLang.shortCode} · အဆင်သင့်',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: state.activeMic != ActiveMic.none
+                          ? SakarColors.recordingCoral
+                          : SakarColors.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    '${state.contextMode.label} · ${state.toneMode == 'polite' ? 'ယဉ်ကျေး' : 'ရင်းနှီး'}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: SakarColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
 
           // 3. Main Content: Chat View OR Refined Dual Panels
           if (_chatView)
@@ -582,6 +637,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 
