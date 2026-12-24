@@ -255,7 +255,7 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
 
     fun dispose() {
         nara.close()
-        asr.cancel()
+        asr.close()
         translator.cancelDownload()
     }
 

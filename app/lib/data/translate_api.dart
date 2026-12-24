@@ -94,6 +94,7 @@ class TranslateApi {
     String tone = 'polite',
     String speakerGender = 'male',
     bool includePronunciation = false,
+    bool spokenBurmese = true,
     bool forceOffline = false,
     List<Map<String, String>> recentTurns = const [],
   }) async {
@@ -108,17 +109,20 @@ class TranslateApi {
     }
 
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
+    final spFlag = (to == 'my' && !spokenBurmese) ? 'w1' : 's1';
     final key = _cacheKey(
-      'v2:$from:$context:$tone:$speakerGender:$pronFlag',
+      'v2:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag',
       to,
       cleaned,
     );
 
     // 1. L1 In-memory LRU cache (0 ms, 0 disk, 0 network)
-    final memHit = _memoryCache.remove(key);
-    if (memHit != null && memHit.isNotEmpty) {
-      _memoryCache[key] = memHit;
-      return _decodeCached(memHit);
+    if (!forceOffline) {
+      final memHit = _memoryCache.remove(key);
+      if (memHit != null && memHit.isNotEmpty) {
+        _memoryCache[key] = memHit;
+        return _decodeCached(memHit);
+      }
     }
 
     // 2. Deduplicate identical in-flight network requests
@@ -136,6 +140,7 @@ class TranslateApi {
       tone: tone,
       speakerGender: speakerGender,
       includePronunciation: includePronunciation,
+      spokenBurmese: spokenBurmese,
       forceOffline: forceOffline,
       recentTurns: recentTurns,
     );
@@ -171,11 +176,13 @@ class TranslateApi {
     required String tone,
     required String speakerGender,
     required bool includePronunciation,
+    required bool spokenBurmese,
     required bool forceOffline,
     required List<Map<String, String>> recentTurns,
   }) async {
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
-    final dbFromKey = 'v2:$from:$context:$tone:$speakerGender:$pronFlag';
+    final spFlag = (to == 'my' && !spokenBurmese) ? 'w1' : 's1';
+    final dbFromKey = 'v2:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag';
 
     // 3. L2 Local SQLite cache (0 network, $0 quota)
     final localHit = await _db.getCached(dbFromKey, to, cleaned);
@@ -184,14 +191,14 @@ class TranslateApi {
       return _decodeCached(localHit);
     }
 
-    // 3b. Explicit Offline-Only Mode -> run on-device model directly
+    // 3b. Explicit Offline-Only Mode -> run on-device model directly (isolated cache!)
     if (forceOffline) {
       final offline = await _tryOfflineTranslate(
         cleaned: cleaned,
         from: from,
         to: to,
-        dbFromKey: dbFromKey,
-        cacheKey: key,
+        spokenBurmese: spokenBurmese,
+        spFlag: spFlag,
       );
       if (offline != null) return offline;
       throw const TranslateException(
@@ -218,6 +225,7 @@ class TranslateApi {
               'tone': tone,
               'speakerGender': speakerGender,
               'includePronunciation': includePronunciation,
+              'spokenBurmese': spokenBurmese,
               if (recentTurns.isNotEmpty) 'recentTurns': recentTurns,
             }),
           )
@@ -227,8 +235,8 @@ class TranslateApi {
         cleaned: cleaned,
         from: from,
         to: to,
-        dbFromKey: dbFromKey,
-        cacheKey: key,
+        spokenBurmese: spokenBurmese,
+        spFlag: spFlag,
       );
       if (fallback != null) return fallback;
       throw const TranslateException(
@@ -260,9 +268,10 @@ class TranslateApi {
     final pronunciation = (map['pronunciation'] as String?)?.trim();
     final detectedLang = (map['detectedLang'] as String?)?.trim();
     if (to == 'my') {
-      translated = BurmeseText.warmBurmese(
-        BurmeseText.normalizeMyanmar(translated),
-      );
+      translated = BurmeseText.normalizeMyanmar(translated);
+      if (spokenBurmese) {
+        translated = BurmeseText.warmBurmese(translated);
+      }
     }
 
     if (translated.isNotEmpty) {
@@ -290,20 +299,49 @@ class TranslateApi {
     required String cleaned,
     required String from,
     required String to,
-    required String dbFromKey,
-    required String cacheKey,
+    required bool spokenBurmese,
+    required String spFlag,
   }) async {
     final ai = _offlineAi;
     if (ai == null) return null;
     final src = from == 'auto' ? 'en' : from;
+    // Keep offline translations in a separate cache namespace so they never overwrite
+    // online Gemini results (which include pronunciation, context, and tone).
+    final offlineDbKey = 'offline:$src:$spFlag';
+    final offlineMemKey = _cacheKey(offlineDbKey, to, cleaned);
+
+    final memHit = _memoryCache.remove(offlineMemKey);
+    if (memHit != null && memHit.isNotEmpty) {
+      _memoryCache[offlineMemKey] = memHit;
+      final cached = _decodeCached(memHit);
+      return TranslateResult(
+        text: cached.text,
+        fromCache: true,
+        fromOfflineAi: true,
+      );
+    }
+    final localHit = await _db.getCached(offlineDbKey, to, cleaned);
+    if (localHit != null && localHit.isNotEmpty) {
+      _rememberInMemory(offlineMemKey, localHit);
+      final cached = _decodeCached(localHit);
+      return TranslateResult(
+        text: cached.text,
+        fromCache: true,
+        fromOfflineAi: true,
+      );
+    }
+
     var out = await ai.translateOffline(text: cleaned, from: src, to: to);
     if (out == null || out.trim().isEmpty) return null;
     if (to == 'my') {
-      out = BurmeseText.warmBurmese(BurmeseText.normalizeMyanmar(out));
+      out = BurmeseText.normalizeMyanmar(out);
+      if (spokenBurmese) {
+        out = BurmeseText.warmBurmese(out);
+      }
     }
     final encoded = jsonEncode({'t': out});
-    _rememberInMemory(cacheKey, encoded);
-    await _db.putCached(dbFromKey, to, cleaned, encoded);
+    _rememberInMemory(offlineMemKey, encoded);
+    await _db.putCached(offlineDbKey, to, cleaned, encoded);
     return TranslateResult(
       text: out,
       fromCache: false,

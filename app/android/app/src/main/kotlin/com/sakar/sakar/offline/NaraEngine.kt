@@ -12,6 +12,7 @@ import android.media.AudioTrack
 import android.media.PlaybackParams
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
 import android.os.SystemClock
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
@@ -29,6 +30,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipFile
 import kotlin.math.abs
 
@@ -78,8 +80,7 @@ internal class NaraEngine(context: Context) {
     @Volatile
     private var activeTrack: AudioTrack? = null
 
-    @Volatile
-    private var activeOnDone: ((String?) -> Unit)? = null
+    private val activeOnDone = AtomicReference<((String?) -> Unit)?>(null)
 
     private var webView: WebView? = null
     private var webReady = false
@@ -175,7 +176,6 @@ internal class NaraEngine(context: Context) {
     }
 
     fun cancelDownload() {
-        activeCancel.set(true)
         activeDownload?.cancelled = true
     }
 
@@ -192,6 +192,17 @@ internal class NaraEngine(context: Context) {
         if (activeDownload != null) {
             onDone("Download already in progress")
             return
+        }
+        if (!spec.ready(voiceRoot)) {
+            voiceRoot.mkdirs()
+            val avail = runCatching { StatFs(voiceRoot.absolutePath).availableBytes }
+                .getOrDefault(Long.MAX_VALUE)
+            if (avail < MIN_VOICE_FREE_BYTES) {
+                main.post {
+                    onDone("ဖုန်း Storage မလောက်ပါ — အနည်းဆုံး 150 MB လွတ်အောင် ရှင်းပြီး ပြန်စမ်းပါ။")
+                }
+                return
+            }
         }
         val work = ModelPack.Work(spec.zip.bytes) { pct, _ ->
             main.post { onProgress(pct) }
@@ -342,7 +353,7 @@ internal class NaraEngine(context: Context) {
         stop()
         val cancel = AtomicBoolean(false)
         activeCancel = cancel
-        activeOnDone = onDone
+        activeOnDone.set(onDone)
         cancelIdleRelease()
 
         val clampedSpeed = speed.toFloat().coerceIn(0.6f, 1.5f)
@@ -383,34 +394,24 @@ internal class NaraEngine(context: Context) {
     fun stop() {
         activeCancel.set(true)
         pendingPronounce = null
+        // Never call track.release() from another thread while renderExecutor may be inside write().
+        // Only signal pause/flush/stop here; release() happens exclusively in playStream()'s finally.
         val track = activeTrack
-        activeTrack = null
         if (track != null) {
             runCatching {
                 track.pause()
                 track.flush()
                 track.stop()
-                track.release()
             }
         }
-        val cb = activeOnDone
-        activeOnDone = null
+        val cb = activeOnDone.getAndSet(null)
         if (cb != null) {
             main.post { cb(null) }
         }
     }
 
     private fun finishCurrent(error: String?) {
-        val track = activeTrack
-        activeTrack = null
-        if (track != null) {
-            runCatching {
-                track.stop()
-                track.release()
-            }
-        }
-        val cb = activeOnDone
-        activeOnDone = null
+        val cb = activeOnDone.getAndSet(null)
         if (cb != null) {
             main.post { cb(error) }
         }
@@ -445,51 +446,56 @@ internal class NaraEngine(context: Context) {
             .setBufferSizeInBytes(maxOf(16384, minBuf * 2))
             .build()
 
-        if (speed != 1f) {
-            runCatching {
-                track.playbackParams = PlaybackParams()
-                    .setSpeed(speed)
-                    .setPitch(1f)
-                    .setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_DEFAULT)
-            }
-        }
-        if (cancel.get()) {
-            track.release()
-            return
-        }
-        activeTrack = track
         var started = false
         var totalFrames = 0L
-
-        model.render(phrases, cancel) { samples ->
-            if (cancel.get()) return@render
-            var offset = 0
-            while (offset < samples.size && !cancel.get()) {
-                val written = track.write(
-                    samples,
-                    offset,
-                    samples.size - offset,
-                    AudioTrack.WRITE_BLOCKING,
-                )
-                if (written <= 0) break
-                if (!started) {
-                    started = true
-                    track.play()
+        try {
+            if (speed != 1f) {
+                runCatching {
+                    track.playbackParams = PlaybackParams()
+                        .setSpeed(speed)
+                        .setPitch(1f)
+                        .setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_DEFAULT)
                 }
-                offset += written
-                totalFrames += written
             }
-        }
+            if (cancel.get()) return
+            activeTrack = track
 
-        // Wait cleanly until AudioTrack drains remaining buffered PCM.
-        if (started && !cancel.get()) {
-            val deadline = SystemClock.uptimeMillis() + 10_000L
-            while (!cancel.get() && SystemClock.uptimeMillis() < deadline) {
-                val head = runCatching { track.playbackHeadPosition.toLong() and 0xFFFFFFFFL }
-                    .getOrDefault(totalFrames)
-                if (head >= totalFrames) break
-                Thread.sleep(25)
+            model.render(phrases, cancel) { samples ->
+                if (cancel.get()) return@render
+                var offset = 0
+                while (offset < samples.size && !cancel.get()) {
+                    val written = track.write(
+                        samples,
+                        offset,
+                        samples.size - offset,
+                        AudioTrack.WRITE_BLOCKING,
+                    )
+                    if (written <= 0) break
+                    if (!started) {
+                        started = true
+                        track.play()
+                    }
+                    offset += written
+                    totalFrames += written
+                }
             }
+
+            // Wait cleanly until AudioTrack drains remaining buffered PCM.
+            if (started && !cancel.get()) {
+                val deadline = SystemClock.uptimeMillis() + 10_000L
+                while (!cancel.get() && SystemClock.uptimeMillis() < deadline) {
+                    val head = runCatching { track.playbackHeadPosition.toLong() and 0xFFFFFFFFL }
+                        .getOrDefault(totalFrames)
+                    if (head >= totalFrames) break
+                    Thread.sleep(25)
+                }
+            }
+        } finally {
+            activeTrack = null
+            runCatching { track.pause() }
+            runCatching { track.flush() }
+            runCatching { track.stop() }
+            runCatching { track.release() }
         }
     }
 
@@ -713,5 +719,6 @@ internal class NaraEngine(context: Context) {
             "https://github.com/eimg/mboard/releases/download/voices-v1/"
         private const val PAGE_URL = "file:///android_asset/nara/android.html"
         private const val SAMPLE_RATE = 24000
+        private const val MIN_VOICE_FREE_BYTES = 150L * 1024 * 1024
     }
 }

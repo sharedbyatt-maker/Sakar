@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../core/app_config.dart';
 import '../core/languages.dart';
 import '../data/local_db.dart';
 import '../data/phrasebook_repo.dart';
@@ -188,6 +190,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
   final LocalDb db;
   final VoiceService voice;
   final AdService ads;
+  Timer? _adFreeTimer;
 
   TranslatorController({
     required this.api,
@@ -196,6 +199,12 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     required this.ads,
   }) : super(const TranslatorState()) {
     _loadPrefs();
+  }
+
+  @override
+  void dispose() {
+    _adFreeTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadPrefs() async {
@@ -428,6 +437,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         tone: state.toneMode,
         speakerGender: state.speakerGender,
         includePronunciation: fromMyanmar,
+        spokenBurmese: state.spokenBurmese,
         forceOffline: state.offlineModeOnly,
         recentTurns: recent,
       );
@@ -544,7 +554,15 @@ class TranslatorController extends StateNotifier<TranslatorState> {
 
   Future<bool> activateRewardedAdFree() async {
     return ads.showRewardedAdFree(
-      onGranted: () => state = state.copyWith(adFreeActive: true),
+      onGranted: () {
+        state = state.copyWith(adFreeActive: true);
+        _adFreeTimer?.cancel();
+        _adFreeTimer = Timer(AppConfig.rewardedAdFreeDuration, () {
+          if (mounted) {
+            state = state.copyWith(adFreeActive: false);
+          }
+        });
+      },
     );
   }
 }

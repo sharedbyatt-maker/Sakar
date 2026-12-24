@@ -3,6 +3,7 @@ package com.sakar.sakar.offline
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -54,6 +55,15 @@ internal class OfflineTranslator(context: Context) {
     ) {
         if (activeDownload != null) {
             onDone("Download already in progress")
+            return
+        }
+        app.noBackupFilesDir.mkdirs()
+        val avail = runCatching { StatFs(app.noBackupFilesDir.absolutePath).availableBytes }
+            .getOrDefault(Long.MAX_VALUE)
+        if (avail < MIN_TRANSLATOR_FREE_BYTES) {
+            main.post {
+                onDone("ဖုန်း Storage မလောက်ပါ — အနည်းဆုံး 700 MB လွတ်အောင် ရှင်းပြီး ပြန်စမ်းပါ။")
+            }
             return
         }
         val work = ModelPack.Work(pack.downloadSize) { pct, _ ->
@@ -109,10 +119,22 @@ internal class OfflineTranslator(context: Context) {
             onDone("Unsupported language pack")
             return
         }
-        val model = TranslateRemoteModel.Builder(code).build()
         val conditions = DownloadConditions.Builder().build()
-        modelManager.download(model, conditions)
-            .addOnSuccessListener { main.post { onDone(null) } }
+        val targetModel = TranslateRemoteModel.Builder(code).build()
+        // Always ensure ENGLISH pivot pack is downloaded alongside TH/JA/ZH for 100% offline MY <-> Foreign.
+        val englishModel = TranslateRemoteModel.Builder(TranslateLanguage.ENGLISH).build()
+        modelManager.download(targetModel, conditions)
+            .addOnSuccessListener {
+                if (code == TranslateLanguage.ENGLISH) {
+                    main.post { onDone(null) }
+                } else {
+                    modelManager.download(englishModel, conditions)
+                        .addOnSuccessListener { main.post { onDone(null) } }
+                        .addOnFailureListener { e ->
+                            main.post { onDone(e.message ?: "English pivot pack download failed") }
+                        }
+                }
+            }
             .addOnFailureListener { e -> main.post { onDone(e.message ?: "Download failed") } }
     }
 
@@ -208,23 +230,28 @@ internal class OfflineTranslator(context: Context) {
         return chunks
     }
 
+    private suspend fun isMlKitModelDownloaded(langCode: String): Boolean {
+        val model = TranslateRemoteModel.Builder(langCode).build()
+        return suspendCancellableCoroutine { cont ->
+            modelManager.isModelDownloaded(model)
+                .addOnSuccessListener { ok -> if (cont.isActive) cont.resume(ok) }
+                .addOnFailureListener { if (cont.isActive) cont.resume(false) }
+        }
+    }
+
     private fun runMlKit(text: String, from: String, to: String): String =
         runBlocking(Dispatchers.IO) {
             val src = toMlKitCode(from) ?: error("Unsupported source language: $from")
             val dst = toMlKitCode(to) ?: error("Unsupported target language: $to")
+            if (!isMlKitModelDownloaded(src) || !isMlKitModelDownloaded(dst)) {
+                error("Offline ဘာသာစကား Pack မဒေါင်းရသေးပါ — ဆက်တင်ထဲတွင် ဒေါင်းလုဒ်လုပ်ပါ။")
+            }
             val options = TranslatorOptions.Builder()
                 .setSourceLanguage(src)
                 .setTargetLanguage(dst)
                 .build()
             val translator = Translation.getClient(options)
             try {
-                suspendCancellableCoroutine<Unit> { cont ->
-                    translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
-                        .addOnSuccessListener { if (cont.isActive) cont.resume(Unit) }
-                        .addOnFailureListener { e ->
-                            if (cont.isActive) cont.resumeWithException(e)
-                        }
-                }
                 suspendCancellableCoroutine<String> { cont ->
                     translator.translate(text)
                         .addOnSuccessListener { out -> if (cont.isActive) cont.resume(out) }
@@ -236,4 +263,8 @@ internal class OfflineTranslator(context: Context) {
                 translator.close()
             }
         }
+
+    companion object {
+        private const val MIN_TRANSLATOR_FREE_BYTES = 700L * 1024 * 1024
+    }
 }

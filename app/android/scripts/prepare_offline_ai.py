@@ -17,7 +17,8 @@ import zipfile
 from pathlib import Path
 
 ANDROID_MAIN = Path(__file__).resolve().parents[1] / "app" / "src" / "main"
-MBOARD_RAW = "https://raw.githubusercontent.com/eimg/mboard/main/android/app/src/main"
+MBOARD_REV = "e0ebd73ade57b87c9e0cc52dfd7023996954f7ea"
+MBOARD_RAW = f"https://raw.githubusercontent.com/eimg/mboard/{MBOARD_REV}/android/app/src/main"
 NARA_REPO_REV = "3bb67349a64aa700c48964687f02c69635d4eeb9"
 NARA_RAW = f"https://huggingface.co/YeeNyunn/nara-mini-v1/resolve/{NARA_REPO_REV}"
 

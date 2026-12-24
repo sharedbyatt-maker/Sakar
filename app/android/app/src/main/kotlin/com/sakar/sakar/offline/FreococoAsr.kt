@@ -21,6 +21,9 @@ import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import java.nio.channels.FileChannel
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
@@ -35,7 +38,19 @@ internal class FreococoAsr(context: Context) {
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
+    private val previewExecutor = Executors.newSingleThreadExecutor()
+    private val idleScheduler = ScheduledThreadPoolExecutor(1) { r ->
+        Thread(r, "sakar-asr-idle").apply { isDaemon = true }
+    }
     private val running = AtomicBoolean(false)
+    private val previewBusy = AtomicBoolean(false)
+    private val decodeLock = Any()
+    private val sessionLock = Any()
+
+    private var cachedVocab: List<String>? = null
+    private var cachedAsr: OrtSession? = null
+    private var cachedVad: OrtSession? = null
+    private var idleFuture: ScheduledFuture<*>? = null
 
     @Volatile
     private var finishRequested = false
@@ -137,14 +152,49 @@ internal class FreococoAsr(context: Context) {
         error("No supported microphone sample rate")
     }
 
+    private fun acquireSessions(
+        env: OrtEnvironment,
+    ): Triple<List<String>, OrtSession, OrtSession?> = synchronized(sessionLock) {
+        val vocab = cachedVocab ?: loadVocab().also { cachedVocab = it }
+        val asr = cachedAsr ?: openAsr(env).also { cachedAsr = it }
+        val vad = cachedVad ?: openVad(env)?.also { cachedVad = it }
+        Triple(vocab, asr, vad)
+    }
+
+    private fun cancelIdleRelease() {
+        idleFuture?.cancel(false)
+        idleFuture = null
+    }
+
+    private fun scheduleIdleRelease() {
+        cancelIdleRelease()
+        idleFuture = idleScheduler.schedule({ releaseSessions() }, 30, TimeUnit.SECONDS)
+    }
+
+    private fun releaseSessions() = synchronized(sessionLock) {
+        runCatching { cachedVad?.close() }
+        runCatching { cachedAsr?.close() }
+        cachedVad = null
+        cachedAsr = null
+    }
+
+    fun close() {
+        cancel()
+        cancelIdleRelease()
+        previewExecutor.execute {
+            synchronized(decodeLock) {
+                releaseSessions()
+            }
+        }
+    }
+
     private fun captureAndDecode(
         onPartial: (String) -> Unit,
         onFinal: (String) -> Unit,
     ) {
+        cancelIdleRelease()
         val env = OrtEnvironment.getEnvironment(OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL, "Sakar")
-        val vocab = loadVocab()
-        val vadSession = openVad(env)
-        val asrSession = openAsr(env)
+        val (vocab, asrSession, vadSession) = acquireSessions(env)
         var mic: AudioRecord? = null
 
         try {
@@ -260,13 +310,30 @@ internal class FreococoAsr(context: Context) {
                 if (!hasSpeech && now - startMs > 8_000L) {
                     break
                 }
-                // Emit lightweight partial preview every ~1.8 s while speaking.
-                if (hasSpeech && now - lastPreviewMs >= 1_800L && count >= rate * 7 / 10) {
+                // Emit lightweight partial preview asynchronously so mic.read() never overruns.
+                if (hasSpeech &&
+                    now - lastPreviewMs >= 1_800L &&
+                    count >= rate * 7 / 10 &&
+                    previewBusy.compareAndSet(false, true)
+                ) {
                     lastPreviewMs = now
-                    val partial = runCatching {
-                        decodePcm(env, asrSession, vocab, pcm, count, stride)
-                    }.getOrNull()
-                    if (!partial.isNullOrBlank()) onPartial(partial)
+                    val snapshot = pcm.copyOf(count)
+                    previewExecutor.execute {
+                        try {
+                            if (!cancelled && !finishRequested) {
+                                val partial = runCatching {
+                                    synchronized(decodeLock) {
+                                        decodePcm(env, asrSession, vocab, snapshot, snapshot.size, stride)
+                                    }
+                                }.getOrNull()
+                                if (!partial.isNullOrBlank() && !cancelled && !finishRequested) {
+                                    onPartial(partial)
+                                }
+                            }
+                        } finally {
+                            previewBusy.set(false)
+                        }
+                    }
                 }
             }
 
@@ -278,12 +345,13 @@ internal class FreococoAsr(context: Context) {
                 onFinal("")
                 return
             }
-            val finalText = decodePcm(env, asrSession, vocab, pcm, count, stride)
+            val finalText = synchronized(decodeLock) {
+                decodePcm(env, asrSession, vocab, pcm, count, stride)
+            }
             onFinal(finalText)
         } finally {
             runCatching { mic?.release() }
-            runCatching { vadSession?.close() }
-            runCatching { asrSession.close() }
+            scheduleIdleRelease()
         }
     }
 

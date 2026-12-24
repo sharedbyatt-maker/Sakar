@@ -54,6 +54,7 @@ interface TranslateRequest {
   tone?: string;
   speakerGender?: string;
   includePronunciation?: boolean;
+  spokenBurmese?: boolean;
   recentTurns?: Array<{ source?: string; translated?: string }>;
 }
 
@@ -282,12 +283,17 @@ async function translateWithGemini(
   tone: string,
   speakerGender: string,
   includePronunciation: boolean,
+  spokenBurmese: boolean,
   recentTurns: Array<{ source?: string; translated?: string }>
 ): Promise<{ translated: string; pronunciation?: string; detectedLang?: string }> {
   const model = (env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const ctxRule = contextInstruction(context);
   const toneRule = toneInstruction(tone, speakerGender, to);
+  const burmeseStyleRule =
+    to === "my" && !spokenBurmese
+      ? " Use formal written Burmese endings (သည်/ပါသည်/မည်) rather than casual spoken endings."
+      : "";
   const fromDesc = from === "auto" ? "the detected language" : (LANG_NAMES[from] ?? from);
   const toDesc = LANG_NAMES[to] ?? to;
   const historyBlock =
@@ -311,7 +317,7 @@ async function translateWithGemini(
             `STRICT RULES: the Burmese phonetic part MUST use ONLY modern Myanmar script (NEVER mix Japanese katakana, Chinese characters, or archaic Pali letters like ဣ).`
           : `Set "pronunciation" to "".`;
     const userPrompt =
-      `${ctxRule} ${toneRule}\n${historyBlock}` +
+      `${ctxRule} ${toneRule}${burmeseStyleRule}\n${historyBlock}` +
       `Translate from ${fromDesc} to ${toDesc}. ${pronRule} ` +
       `Return ONLY valid JSON with no markdown fences: {"translated":"...","pronunciation":"...","detectedLang":"my|en|th|ja|zh-Hans"}.\nText:\n${text}`;
 
@@ -371,7 +377,7 @@ async function translateWithGemini(
     };
   }
 
-  const userPrompt = `${ctxRule} ${toneRule}\n${historyBlock}Translate from ${fromDesc} to ${toDesc}:\n${text}`;
+  const userPrompt = `${ctxRule} ${toneRule}${burmeseStyleRule}\n${historyBlock}Translate from ${fromDesc} to ${toDesc}:\n${text}`;
 
   const res = await fetch(endpoint, {
     method: "POST",
@@ -567,6 +573,7 @@ async function runTranslationChain(
   tone: string,
   speakerGender: string,
   includePronunciation: boolean,
+  spokenBurmese: boolean,
   recentTurns: Array<{ source?: string; translated?: string }>
 ): Promise<{
   translated: string;
@@ -595,6 +602,7 @@ async function runTranslationChain(
           tone,
           speakerGender,
           includePronunciation,
+          spokenBurmese,
           recentTurns
         );
         if (res.translated) {
@@ -809,6 +817,7 @@ export default {
     const tone = payload.tone === "casual" ? "casual" : "polite";
     const speakerGender = payload.speakerGender === "female" ? "female" : "male";
     const includePronunciation = payload.includePronunciation === true;
+    const spokenBurmese = payload.spokenBurmese !== false;
     const recentTurns = Array.isArray(payload.recentTurns)
       ? payload.recentTurns.slice(-3)
       : [];
@@ -827,8 +836,9 @@ export default {
 
     // 5. L1 Cloudflare Edge Cache lookup (0 KV reads, 0 KV writes)
     const pronFlag = includePronunciation && to !== "my" ? "p1" : "p0";
+    const spFlag = to === "my" && !spokenBurmese ? "w1" : "s1";
     const hash = await sha256Hex(
-      `${from}|${to}|${context}|${tone}|${speakerGender}|${pronFlag}|${cleaned.toLowerCase()}`
+      `${from}|${to}|${context}|${tone}|${speakerGender}|${pronFlag}|${spFlag}|${cleaned.toLowerCase()}`
     );
     const preferred = primaryProvider(env);
     const preferredKey = `tr:v5:${preferred}:${hash}`;
@@ -896,6 +906,7 @@ export default {
         tone,
         speakerGender,
         includePronunciation,
+        spokenBurmese,
         recentTurns
       );
       translated = result.translated;
@@ -912,7 +923,10 @@ export default {
     }
 
     if (to === "my") {
-      translated = warmBurmese(normalizeMyanmar(translated));
+      translated = normalizeMyanmar(translated);
+      if (spokenBurmese) {
+        translated = warmBurmese(translated);
+      }
     }
 
     // 9. Store in Edge Cache + at most ONE KV entry per unique translation
