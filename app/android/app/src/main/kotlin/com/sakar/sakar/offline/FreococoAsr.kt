@@ -168,23 +168,29 @@ internal class FreococoAsr(context: Context) {
 
     private fun scheduleIdleRelease() {
         cancelIdleRelease()
-        idleFuture = idleScheduler.schedule({ releaseSessions() }, 30, TimeUnit.SECONDS)
+        idleFuture = idleScheduler.schedule(
+            { releaseSessions(force = false) },
+            30,
+            TimeUnit.SECONDS,
+        )
     }
 
-    private fun releaseSessions() = synchronized(sessionLock) {
-        runCatching { cachedVad?.close() }
-        runCatching { cachedAsr?.close() }
-        cachedVad = null
-        cachedAsr = null
+    private fun releaseSessions(force: Boolean = false) = synchronized(decodeLock) {
+        if (!force && running.get()) return@synchronized
+        synchronized(sessionLock) {
+            if (!force && running.get()) return@synchronized
+            runCatching { cachedVad?.close() }
+            runCatching { cachedAsr?.close() }
+            cachedVad = null
+            cachedAsr = null
+        }
     }
 
     fun close() {
         cancel()
         cancelIdleRelease()
         previewExecutor.execute {
-            synchronized(decodeLock) {
-                releaseSessions()
-            }
+            releaseSessions(force = true)
         }
     }
 
