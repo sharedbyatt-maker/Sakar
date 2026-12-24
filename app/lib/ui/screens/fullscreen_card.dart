@@ -59,7 +59,12 @@ class _FullscreenCardScreenState extends ConsumerState<FullscreenCardScreen> {
   @override
   Widget build(BuildContext context) {
     final ctrl = ref.read(translatorControllerProvider.notifier);
+    final offlineBurmeseVoiceReady = ref.watch(
+      translatorControllerProvider.select((s) => s.offlineBurmeseVoiceReady),
+    );
     final isMyanmar = widget.language.apiCode == 'my';
+    final canSpeak = widget.language.supportsNativeTts ||
+        (isMyanmar && offlineBurmeseVoiceReady);
     final isShort = widget.text.trim().length <= 90;
     final align = isShort ? TextAlign.center : TextAlign.start;
     final pron = widget.pronunciation?.trim() ?? '';
@@ -210,7 +215,7 @@ class _FullscreenCardScreenState extends ConsumerState<FullscreenCardScreen> {
                         icon: const Icon(Icons.copy_rounded, size: 17),
                         label: const Text('Copy'),
                       ),
-                      if (widget.language.supportsNativeTts) ...[
+                      if (canSpeak) ...[
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             backgroundColor: SakarColors.foreignCard,

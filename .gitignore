@@ -45,3 +45,10 @@ Images/
 *.secret
 .env
 .dev.vars
+
+# Generated/fetched Offline AI binary assets (staged by app/android/scripts/prepare_offline_ai.py)
+app/android/app/src/main/assets/speech/
+app/android/app/src/main/assets/nara/
+app/android/app/src/main/assets/nara-native/
+app/android/app/src/main/assets/voices/
+app/android/app/src/main/jniLibs/

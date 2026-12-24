@@ -2,24 +2,41 @@ import 'dart:io';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../core/languages.dart';
+import 'offline_ai_service.dart';
 
-/// Unified Android + iOS Voice Service ($0 OS SpeechRecognizer + OS TextToSpeech).
-///
-/// Key safeguards:
-/// - Mic/TTS collision guard: stops TTS before starting Mic and waits for TTS
-///   completion in Ping-Pong Live Mode so speaker output never echoes into the mic.
-/// - iOS audio routing fix: configures AVAudioSession with `defaultToSpeaker`.
-/// - Checks whether the device has a Burmese (`my-MM`) TTS voice installed.
+/// Unified Android + iOS Voice Service:
+/// - Offline Burmese TTS via Nara Mini v1 (when a voice pack is installed)
+/// - Offline Burmese STT via Freococo ASR + Silero VAD (when bundled & preferred)
+/// - OS SpeechRecognizer + OS TextToSpeech for EN/TH/JP/CN & fallbacks
 class VoiceService {
+  final OfflineAiService? _offlineAi;
   final SpeechToText _stt = SpeechToText();
   final FlutterTts _tts = FlutterTts();
 
   bool _sttReady = false;
   bool _ttsReady = false;
   bool _burmeseTtsAvailable = false;
+  bool _hasOfflineBurmeseVoice = false;
+  bool _hasOfflineBurmeseAsr = false;
+  bool _offlineAsrListening = false;
+  bool preferOfflineBurmeseMic = true;
 
-  bool get isListening => _stt.isListening;
-  bool get burmeseTtsAvailable => _burmeseTtsAvailable;
+  VoiceService([this._offlineAi]);
+
+  bool get isListening => _stt.isListening || _offlineAsrListening;
+  bool get burmeseTtsAvailable =>
+      _burmeseTtsAvailable || _hasOfflineBurmeseVoice;
+  bool get offlineBurmeseVoiceReady => _hasOfflineBurmeseVoice;
+  bool get offlineBurmeseAsrReady => _hasOfflineBurmeseAsr;
+
+  Future<OfflineAiStatus> refreshOfflineCapabilities() async {
+    final ai = _offlineAi;
+    if (ai == null) return const OfflineAiStatus();
+    final status = await ai.getStatus();
+    _hasOfflineBurmeseVoice = status.hasInstalledVoice;
+    _hasOfflineBurmeseAsr = status.asrAvailable;
+    return status;
+  }
 
   Future<bool> ensureReady() async {
     if (!_ttsReady) {
@@ -47,6 +64,8 @@ class VoiceService {
       _ttsReady = true;
     }
 
+    await refreshOfflineCapabilities();
+
     if (!_sttReady) {
       try {
         _sttReady = await _stt.initialize(
@@ -66,11 +85,34 @@ class VoiceService {
     Duration pauseFor = const Duration(seconds: 2),
   }) async {
     try {
+      // Prevent speaker audio (OS TTS or Nara) from echoing into the mic.
+      await stopSpeaking();
+
+      // Use offline Freococo Burmese ASR when bundled & preferred (works without Google Services!).
+      final ai = _offlineAi;
+      if (language.apiCode == 'my' && ai != null && preferOfflineBurmeseMic) {
+        if (!_hasOfflineBurmeseAsr) {
+          await refreshOfflineCapabilities();
+        }
+        if (_hasOfflineBurmeseAsr) {
+          _offlineAsrListening = true;
+          final started = await ai.startBurmeseAsr(
+            onResult: (words, isFinal) {
+              if (isFinal) _offlineAsrListening = false;
+              onResult(words, isFinal);
+            },
+            onError: (_) {
+              _offlineAsrListening = false;
+            },
+          );
+          if (started) return true;
+          _offlineAsrListening = false;
+        }
+      }
+
       final ready = await ensureReady();
       if (!ready) return false;
 
-      // Prevent speaker audio from echoing into the microphone.
-      await _tts.stop();
       if (onStatus != null) {
         _stt.statusListener = onStatus;
       }
@@ -95,6 +137,10 @@ class VoiceService {
   }
 
   Future<void> stopListening() async {
+    if (_offlineAsrListening) {
+      _offlineAsrListening = false;
+      await _offlineAi?.stopBurmeseAsr();
+    }
     if (_stt.isListening) {
       await _stt.stop();
     }
@@ -108,6 +154,25 @@ class VoiceService {
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
+
+    // Prefer Nara Mini v1 offline Burmese voice when installed!
+    final ai = _offlineAi;
+    if (language.apiCode == 'my' && ai != null) {
+      if (!_hasOfflineBurmeseVoice) {
+        await refreshOfflineCapabilities();
+      }
+      if (_hasOfflineBurmeseVoice) {
+        if (_offlineAsrListening) {
+          _offlineAsrListening = false;
+          await ai.cancelBurmeseAsr();
+        }
+        if (_stt.isListening) await _stt.stop();
+        await _tts.stop();
+        await ai.speakBurmese(trimmed, speed: speed);
+        return;
+      }
+    }
+
     await ensureReady();
 
     if (!language.supportsNativeTts) {
@@ -128,6 +193,7 @@ class VoiceService {
   }
 
   Future<void> stopSpeaking() async {
+    await _offlineAi?.stopBurmeseSpeech();
     await _tts.stop();
   }
 }

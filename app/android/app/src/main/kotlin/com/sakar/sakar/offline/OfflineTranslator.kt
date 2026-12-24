@@ -1,0 +1,239 @@
+package com.sakar.sakar.offline
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.TranslateRemoteModel
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.TranslatorOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.eimg.mboard.translation.Decoder
+import org.eimg.mboard.translation.ModelPack
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * Offline 5-language translation engine:
+ * - Direct MY <-> EN via MyanmarTranslator-210M-Pro (Apache 2.0, JNI `libmbtranslate.so`).
+ * - MY <-> TH / JA / ZH-Hans via English pivot + Google ML Kit On-Device Translate.
+ * Releases native decoder handle immediately after each request to save RAM.
+ */
+internal class OfflineTranslator(context: Context) {
+    private val app = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private val pack = ModelPack(app.noBackupFilesDir.resolve("translator"))
+    private val modelManager = RemoteModelManager.getInstance()
+
+    @Volatile
+    private var activeDownload: ModelPack.Work? = null
+
+    fun isReady(): Boolean = pack.present()
+    fun downloadSizeBytes(): Long = pack.downloadSize
+
+    fun cancelDownload() {
+        activeDownload?.cancelled = true
+    }
+
+    fun deleteBaseModel(): Boolean {
+        cancelDownload()
+        pack.remove()
+        return true
+    }
+
+    fun downloadBaseModel(
+        onProgress: (percent: Int, stage: String) -> Unit,
+        onDone: (error: String?) -> Unit,
+    ) {
+        if (activeDownload != null) {
+            onDone("Download already in progress")
+            return
+        }
+        val work = ModelPack.Work(pack.downloadSize) { pct, _ ->
+            main.post { onProgress(pct.coerceAtMost(79), "downloading") }
+        }
+        activeDownload = work
+        worker.execute {
+            try {
+                pack.download(
+                    work = work,
+                    onStage = { stage, pct ->
+                        main.post { onProgress(pct, stage) }
+                    },
+                )
+                main.post { onDone(null) }
+            } catch (_: java.util.concurrent.CancellationException) {
+                main.post { onDone("Cancelled") }
+            } catch (e: Throwable) {
+                main.post { onDone(e.message ?: "Download failed") }
+            } finally {
+                activeDownload = null
+            }
+        }
+    }
+
+    private fun toMlKitCode(apiCode: String): String? = when (apiCode) {
+        "en" -> TranslateLanguage.ENGLISH
+        "th" -> TranslateLanguage.THAI
+        "ja" -> TranslateLanguage.JAPANESE
+        "zh-Hans", "zh" -> TranslateLanguage.CHINESE
+        else -> null
+    }
+
+    fun getDownloadedMlKitPacks(onResult: (List<String>) -> Unit) {
+        modelManager.getDownloadedModels(TranslateRemoteModel::class.java)
+            .addOnSuccessListener { models ->
+                val reverse = mapOf(
+                    TranslateLanguage.THAI to "th",
+                    TranslateLanguage.JAPANESE to "ja",
+                    TranslateLanguage.CHINESE to "zh-Hans",
+                )
+                val codes = models.mapNotNull { reverse[it.language] }.sorted()
+                main.post { onResult(codes) }
+            }
+            .addOnFailureListener {
+                main.post { onResult(emptyList()) }
+            }
+    }
+
+    fun downloadMlKitPack(apiCode: String, onDone: (String?) -> Unit) {
+        val code = toMlKitCode(apiCode)
+        if (code == null) {
+            onDone("Unsupported language pack")
+            return
+        }
+        val model = TranslateRemoteModel.Builder(code).build()
+        val conditions = DownloadConditions.Builder().build()
+        modelManager.download(model, conditions)
+            .addOnSuccessListener { main.post { onDone(null) } }
+            .addOnFailureListener { e -> main.post { onDone(e.message ?: "Download failed") } }
+    }
+
+    fun deleteMlKitPack(apiCode: String, onDone: (Boolean) -> Unit) {
+        val code = toMlKitCode(apiCode)
+        if (code == null) {
+            onDone(false)
+            return
+        }
+        val model = TranslateRemoteModel.Builder(code).build()
+        modelManager.deleteDownloadedModel(model)
+            .addOnSuccessListener { main.post { onDone(true) } }
+            .addOnFailureListener { main.post { onDone(false) } }
+    }
+
+    fun translate(
+        text: String,
+        from: String,
+        to: String,
+        onDone: (translated: String?, error: String?) -> Unit,
+    ) {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) {
+            onDone("", null)
+            return
+        }
+        if (from == to) {
+            onDone(cleaned, null)
+            return
+        }
+        val needsDecoder = from == "my" || to == "my"
+        if (needsDecoder && !pack.present()) {
+            onDone(null, "Offline translation model not installed")
+            return
+        }
+        worker.execute {
+            try {
+                val result = when {
+                    from == "my" && to == "en" -> runDecoderChunked(cleaned, toBurmese = false)
+                    from == "en" && to == "my" -> runDecoderChunked(cleaned, toBurmese = true)
+                    from == "my" -> {
+                        val english = runDecoderChunked(cleaned, toBurmese = false)
+                        runMlKit(english, "en", to)
+                    }
+                    to == "my" -> {
+                        val english = runMlKit(cleaned, from, "en")
+                        runDecoderChunked(english, toBurmese = true)
+                    }
+                    else -> runMlKit(cleaned, from, to)
+                }
+                main.post { onDone(result.trim(), null) }
+            } catch (e: Throwable) {
+                main.post { onDone(null, e.message ?: "Offline translation failed") }
+            }
+        }
+    }
+
+    private fun runDecoderChunked(text: String, toBurmese: Boolean): String {
+        val stop = AtomicBoolean(false)
+        return Decoder(pack.folder, stop).use { decoder ->
+            val lines = text.split("\n")
+            lines.joinToString("\n") { line ->
+                val trimmed = line.trim()
+                if (trimmed.isEmpty()) return@joinToString ""
+                val chunks = splitChunks(trimmed, decoder, maxTokens = 120)
+                chunks.joinToString(if (toBurmese) " " else " ") { chunk ->
+                    decoder.infer(chunk, toBurmese).trim()
+                }
+            }
+        }
+    }
+
+    private fun splitChunks(text: String, decoder: Decoder, maxTokens: Int): List<String> {
+        if (decoder.tokens(text) <= maxTokens) return listOf(text)
+        val sentenceRegex = Regex("(?<=[။.!?。！？])\\s*")
+        val parts = text.split(sentenceRegex).filter { it.isNotBlank() }
+        if (parts.size <= 1) return listOf(text)
+
+        val chunks = mutableListOf<String>()
+        val buf = StringBuilder()
+        for (part in parts) {
+            val candidate = if (buf.isEmpty()) part else "$buf $part"
+            if (decoder.tokens(candidate) <= maxTokens) {
+                buf.clear()
+                buf.append(candidate)
+            } else {
+                if (buf.isNotEmpty()) chunks.add(buf.toString())
+                buf.clear()
+                buf.append(part)
+            }
+        }
+        if (buf.isNotEmpty()) chunks.add(buf.toString())
+        return chunks
+    }
+
+    private fun runMlKit(text: String, from: String, to: String): String =
+        runBlocking(Dispatchers.IO) {
+            val src = toMlKitCode(from) ?: error("Unsupported source language: $from")
+            val dst = toMlKitCode(to) ?: error("Unsupported target language: $to")
+            val options = TranslatorOptions.Builder()
+                .setSourceLanguage(src)
+                .setTargetLanguage(dst)
+                .build()
+            val translator = Translation.getClient(options)
+            try {
+                suspendCancellableCoroutine<Unit> { cont ->
+                    translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                        .addOnSuccessListener { if (cont.isActive) cont.resume(Unit) }
+                        .addOnFailureListener { e ->
+                            if (cont.isActive) cont.resumeWithException(e)
+                        }
+                }
+                suspendCancellableCoroutine<String> { cont ->
+                    translator.translate(text)
+                        .addOnSuccessListener { out -> if (cont.isActive) cont.resume(out) }
+                        .addOnFailureListener { e ->
+                            if (cont.isActive) cont.resumeWithException(e)
+                        }
+                }
+            } finally {
+                translator.close()
+            }
+        }
+}

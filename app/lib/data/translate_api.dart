@@ -3,17 +3,20 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../core/app_config.dart';
 import '../core/burmese_text.dart';
+import '../services/offline_ai_service.dart';
 import 'local_db.dart';
 
 class TranslateResult {
   final String text;
   final bool fromCache;
+  final bool fromOfflineAi;
   final String? pronunciation;
   final String? detectedLang;
 
   const TranslateResult({
     required this.text,
     required this.fromCache,
+    this.fromOfflineAi = false,
     this.pronunciation,
     this.detectedLang,
   });
@@ -61,10 +64,11 @@ class TranslateApi {
 
   final LocalDb _db;
   final http.Client _client;
+  final OfflineAiService? _offlineAi;
   final LinkedHashMap<String, String> _memoryCache = LinkedHashMap();
   final Map<String, Future<TranslateResult>> _inFlight = {};
 
-  TranslateApi(this._db, [http.Client? client])
+  TranslateApi(this._db, [http.Client? client, this._offlineAi])
       : _client = client ?? http.Client();
 
   String _cacheKey(String from, String to, String cleaned) =>
@@ -90,6 +94,7 @@ class TranslateApi {
     String tone = 'polite',
     String speakerGender = 'male',
     bool includePronunciation = false,
+    bool forceOffline = false,
     List<Map<String, String>> recentTurns = const [],
   }) async {
     final cleaned = BurmeseText.collapseRepetitions(
@@ -131,6 +136,7 @@ class TranslateApi {
       tone: tone,
       speakerGender: speakerGender,
       includePronunciation: includePronunciation,
+      forceOffline: forceOffline,
       recentTurns: recentTurns,
     );
     _inFlight[key] = future;
@@ -165,6 +171,7 @@ class TranslateApi {
     required String tone,
     required String speakerGender,
     required bool includePronunciation,
+    required bool forceOffline,
     required List<Map<String, String>> recentTurns,
   }) async {
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
@@ -175,6 +182,21 @@ class TranslateApi {
     if (localHit != null && localHit.isNotEmpty) {
       _rememberInMemory(key, localHit);
       return _decodeCached(localHit);
+    }
+
+    // 3b. Explicit Offline-Only Mode -> run on-device model directly
+    if (forceOffline) {
+      final offline = await _tryOfflineTranslate(
+        cleaned: cleaned,
+        from: from,
+        to: to,
+        dbFromKey: dbFromKey,
+        cacheKey: key,
+      );
+      if (offline != null) return offline;
+      throw const TranslateException(
+        'Offline ဘာသာပြန် Pack မဒေါင်းရသေးပါ — ဆက်တင်ထဲတွင် ဒေါင်းလုဒ်လုပ်ပါ။',
+      );
     }
 
     // 4. Cloudflare Worker edge proxy -> Edge/KV cache -> Gemini / SEA-LION
@@ -201,6 +223,14 @@ class TranslateApi {
           )
           .timeout(AppConfig.apiTimeout);
     } catch (_) {
+      final fallback = await _tryOfflineTranslate(
+        cleaned: cleaned,
+        from: from,
+        to: to,
+        dbFromKey: dbFromKey,
+        cacheKey: key,
+      );
+      if (fallback != null) return fallback;
       throw const TranslateException(
         'အင်တာနက်ချိတ်ဆက်မှု မရပါ — ကွန်ရက်ပြန်စစ်ပါ။',
       );
@@ -253,6 +283,31 @@ class TranslateApi {
           ? detectedLang
           : null,
       fromCache: map['cached'] == true,
+    );
+  }
+
+  Future<TranslateResult?> _tryOfflineTranslate({
+    required String cleaned,
+    required String from,
+    required String to,
+    required String dbFromKey,
+    required String cacheKey,
+  }) async {
+    final ai = _offlineAi;
+    if (ai == null) return null;
+    final src = from == 'auto' ? 'en' : from;
+    var out = await ai.translateOffline(text: cleaned, from: src, to: to);
+    if (out == null || out.trim().isEmpty) return null;
+    if (to == 'my') {
+      out = BurmeseText.warmBurmese(BurmeseText.normalizeMyanmar(out));
+    }
+    final encoded = jsonEncode({'t': out});
+    _rememberInMemory(cacheKey, encoded);
+    await _db.putCached(dbFromKey, to, cleaned, encoded);
+    return TranslateResult(
+      text: out,
+      fromCache: false,
+      fromOfflineAi: true,
     );
   }
 

@@ -5,6 +5,7 @@ import '../data/local_db.dart';
 import '../data/phrasebook_repo.dart';
 import '../data/translate_api.dart';
 import '../services/ad_service.dart';
+import '../services/offline_ai_service.dart';
 import '../services/voice_service.dart';
 
 enum ActiveMic { none, foreign, myanmar }
@@ -56,6 +57,12 @@ class TranslatorState {
   final double burmeseFontSize;
   final String? errorMessage;
   final bool lastWasCached;
+  final bool lastWasOfflineAi;
+  final bool preferOfflineBurmeseMic;
+  final bool offlineModeOnly;
+  final bool offlineBurmeseVoiceReady;
+  final bool offlineBurmeseAsrReady;
+  final bool offlineTranslatorReady;
   final bool adFreeActive;
 
   const TranslatorState({
@@ -77,6 +84,12 @@ class TranslatorState {
     this.burmeseFontSize = 18.0,
     this.errorMessage,
     this.lastWasCached = false,
+    this.lastWasOfflineAi = false,
+    this.preferOfflineBurmeseMic = true,
+    this.offlineModeOnly = false,
+    this.offlineBurmeseVoiceReady = false,
+    this.offlineBurmeseAsrReady = false,
+    this.offlineTranslatorReady = false,
     this.adFreeActive = false,
   });
 
@@ -101,6 +114,12 @@ class TranslatorState {
     String? errorMessage,
     bool clearError = false,
     bool? lastWasCached,
+    bool? lastWasOfflineAi,
+    bool? preferOfflineBurmeseMic,
+    bool? offlineModeOnly,
+    bool? offlineBurmeseVoiceReady,
+    bool? offlineBurmeseAsrReady,
+    bool? offlineTranslatorReady,
     bool? adFreeActive,
   }) {
     return TranslatorState(
@@ -124,17 +143,34 @@ class TranslatorState {
       burmeseFontSize: burmeseFontSize ?? this.burmeseFontSize,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       lastWasCached: lastWasCached ?? this.lastWasCached,
+      lastWasOfflineAi: lastWasOfflineAi ?? this.lastWasOfflineAi,
+      preferOfflineBurmeseMic:
+          preferOfflineBurmeseMic ?? this.preferOfflineBurmeseMic,
+      offlineModeOnly: offlineModeOnly ?? this.offlineModeOnly,
+      offlineBurmeseVoiceReady:
+          offlineBurmeseVoiceReady ?? this.offlineBurmeseVoiceReady,
+      offlineBurmeseAsrReady:
+          offlineBurmeseAsrReady ?? this.offlineBurmeseAsrReady,
+      offlineTranslatorReady:
+          offlineTranslatorReady ?? this.offlineTranslatorReady,
       adFreeActive: adFreeActive ?? this.adFreeActive,
     );
   }
 }
 
 final localDbProvider = Provider<LocalDb>((ref) => LocalDb());
-final translateApiProvider =
-    Provider<TranslateApi>((ref) => TranslateApi(ref.read(localDbProvider)));
+final translateApiProvider = Provider<TranslateApi>(
+  (ref) => TranslateApi(
+    ref.read(localDbProvider),
+    null,
+    ref.read(offlineAiServiceProvider),
+  ),
+);
 final phrasebookRepoProvider =
     Provider<PhrasebookRepo>((ref) => PhrasebookRepo());
-final voiceServiceProvider = Provider<VoiceService>((ref) => VoiceService());
+final voiceServiceProvider = Provider<VoiceService>(
+  (ref) => VoiceService(ref.read(offlineAiServiceProvider)),
+);
 final adServiceProvider = Provider<AdService>((ref) => AdService());
 
 final translatorControllerProvider =
@@ -171,6 +207,10 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     final gender = prefs.getString('speaker_gender') ?? 'male';
     final speed = prefs.getDouble('tts_speed') ?? 1.0;
     final fontSize = prefs.getDouble('my_font_size') ?? 18.0;
+    final preferOfflineMyMic =
+        prefs.getBool('prefer_offline_my_mic') ?? true;
+    final offlineOnly = prefs.getBool('offline_mode_only') ?? false;
+    voice.preferOfflineBurmeseMic = preferOfflineMyMic;
     state = state.copyWith(
       foreignLang: AppLanguages.byApiCode(langCode),
       autoSpeakForeign: autoSpeak,
@@ -179,7 +219,33 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       speakerGender: gender,
       ttsSpeed: speed,
       burmeseFontSize: fontSize,
+      preferOfflineBurmeseMic: preferOfflineMyMic,
+      offlineModeOnly: offlineOnly,
     );
+    await refreshOfflineStatus();
+  }
+
+  Future<OfflineAiStatus> refreshOfflineStatus() async {
+    final status = await voice.refreshOfflineCapabilities();
+    state = state.copyWith(
+      offlineBurmeseVoiceReady: status.hasInstalledVoice,
+      offlineBurmeseAsrReady: status.asrAvailable,
+      offlineTranslatorReady: status.translatorReady,
+    );
+    return status;
+  }
+
+  Future<void> setPreferOfflineBurmeseMic(bool value) async {
+    voice.preferOfflineBurmeseMic = value;
+    state = state.copyWith(preferOfflineBurmeseMic: value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('prefer_offline_my_mic', value);
+  }
+
+  Future<void> setOfflineModeOnly(bool value) async {
+    state = state.copyWith(offlineModeOnly: value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('offline_mode_only', value);
   }
 
   Future<void> setForeignLanguage(AppLanguage lang) async {
@@ -362,6 +428,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         tone: state.toneMode,
         speakerGender: state.speakerGender,
         includePronunciation: fromMyanmar,
+        forceOffline: state.offlineModeOnly,
         recentTurns: recent,
       );
 
@@ -389,6 +456,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         clearPronunciation: !fromMyanmar,
         myanmarText: fromMyanmar ? trimmed : result.text,
         lastWasCached: result.fromCache,
+        lastWasOfflineAi: result.fromOfflineAi,
         liveTranscript: updatedTranscript,
       );
 
@@ -410,8 +478,10 @@ class TranslatorController extends StateNotifier<TranslatorState> {
             language: dst,
             speed: state.ttsSpeed,
           );
-        } else if (!fromMyanmar && state.liveModeActive) {
-          // Speak Burmese in Live Mode if the device has a Burmese TTS voice.
+        } else if (!fromMyanmar &&
+            (state.liveModeActive ||
+                (state.autoSpeakForeign && state.offlineBurmeseVoiceReady))) {
+          // Speaks via Nara Mini v1 offline Burmese voice when installed, or OS TTS if available.
           await voice.speak(
             text: result.text,
             language: AppLanguages.myanmar,
@@ -447,6 +517,16 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       text: state.foreignText,
       language: state.foreignLang,
       speed: overrideSpeed ?? state.ttsSpeed,
+    );
+  }
+
+  Future<void> speakMyanmar({double? overrideSpeed}) async {
+    if (state.myanmarText.trim().isEmpty) return;
+    await voice.speak(
+      text: state.myanmarText,
+      language: AppLanguages.myanmar,
+      speed: overrideSpeed ?? state.ttsSpeed,
+      allowBurmeseIfAvailable: true,
     );
   }
 

@@ -575,26 +575,58 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                       children: [
                         Row(
                           children: [
-                            const Text(
-                              'မြန်မာ',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: SakarColors.textPrimary,
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  const Text(
+                                    'မြန်မာ',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: SakarColors.textPrimary,
+                                    ),
+                                  ),
+                                  if (state.lastWasOfflineAi &&
+                                      state.myanmarText.isNotEmpty) ...[
+                                    const SizedBox(width: 6),
+                                    const Flexible(
+                                      child: Text(
+                                        '· Offline AI',
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          color: SakarColors.jadeGlow,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ] else if (state.lastWasCached &&
+                                      state.myanmarText.isNotEmpty) ...[
+                                    const SizedBox(width: 6),
+                                    const Flexible(
+                                      child: Text(
+                                        '· Cached',
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          color: SakarColors.textMuted,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
-                            if (state.lastWasCached &&
-                                state.myanmarText.isNotEmpty) ...[
-                              const SizedBox(width: 8),
-                              const Text(
-                                '· Cached',
-                                style: TextStyle(
-                                  color: SakarColors.textMuted,
-                                  fontSize: 11,
-                                ),
+                            if (state.offlineBurmeseVoiceReady &&
+                                state.myanmarText.isNotEmpty)
+                              _PanelIcon(
+                                tooltip: 'မြန်မာအသံဖွင့်ရန်',
+                                icon: Icons.volume_up_outlined,
+                                color: SakarColors.amberSubtitle,
+                                onPressed: () => ctrl.speakMyanmar(),
                               ),
-                            ],
-                            const Spacer(),
                             if (state.foreignText.isNotEmpty ||
                                 state.myanmarText.isNotEmpty)
                               _PanelIcon(

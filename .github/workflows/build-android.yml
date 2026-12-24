@@ -33,6 +33,9 @@ jobs:
       - name: Run unit tests
         run: flutter test
 
+      - name: Prepare Offline AI assets (Freococo ASR, Nara G2P, Translator JNI)
+        run: python3 android/scripts/prepare_offline_ai.py
+
       - name: Build Android APK
         env:
           APP_API_TOKEN: ${{ secrets.APP_API_TOKEN }}
