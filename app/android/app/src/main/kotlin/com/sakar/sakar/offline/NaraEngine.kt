@@ -537,7 +537,7 @@ internal class NaraEngine(context: Context) {
         }
     }
 
-    private class NaraModel(folder: File) : AutoCloseable {
+    private class NaraModel(private val folder: File) : AutoCloseable {
         private val env = OrtEnvironment.getEnvironment(
             OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL,
             "Sakar",

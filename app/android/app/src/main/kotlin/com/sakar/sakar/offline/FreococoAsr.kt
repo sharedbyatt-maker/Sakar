@@ -163,7 +163,8 @@ internal class FreococoAsr(context: Context) {
 
             val vadContext = 64
             val vadBlock = 512
-            val vadInput = FloatBuffer.allocate(vadContext + vadBlock)
+            val vadInput = ByteBuffer.allocateDirect((vadContext + vadBlock) * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer()
             val vadState = ByteBuffer.allocateDirect(2 * 128 * 4)
                 .order(ByteOrder.nativeOrder()).asFloatBuffer()
             val vadRate = LongBuffer.wrap(longArrayOf(TARGET_HZ.toLong()))
