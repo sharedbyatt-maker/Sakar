@@ -9,9 +9,13 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val plugin = SakarOfflinePlugin(this)
-        plugin.attach(flutterEngine)
-        offlinePlugin = plugin
+        try {
+            val plugin = SakarOfflinePlugin(this)
+            plugin.attach(flutterEngine)
+            offlinePlugin = plugin
+        } catch (e: Throwable) {
+            android.util.Log.e("Sakar", "Offline plugin init failed", e)
+        }
     }
 
     override fun onRequestPermissionsResult(

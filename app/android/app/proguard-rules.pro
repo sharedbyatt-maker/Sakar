@@ -11,3 +11,12 @@
 -keep class org.eimg.mboard.translation.Decoder { *; }
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
+
+# Keep ML Kit & Firebase ComponentRegistrar constructors (loaded via reflection by MlKitInitProvider)
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    public <init>();
+}
+-keep class com.google.mlkit.common.internal.** { *; }
+-keep class com.google.mlkit.nl.translate.** { *; }
+-keep class com.google.mlkit.vision.common.internal.** { *; }
+-keep class com.google.mlkit.vision.text.internal.** { *; }

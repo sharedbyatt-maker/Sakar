@@ -30,8 +30,11 @@ internal class OfflineTranslator(context: Context) {
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
-    private val pack = ModelPack(app.noBackupFilesDir.resolve("translator"))
-    private val modelManager = RemoteModelManager.getInstance()
+    private val storageBase = app.noBackupFilesDir ?: app.filesDir
+    private val pack = ModelPack(storageBase.resolve("translator"))
+    private val modelManager: RemoteModelManager? by lazy {
+        runCatching { RemoteModelManager.getInstance() }.getOrNull()
+    }
 
     @Volatile
     private var activeDownload: ModelPack.Work? = null
@@ -57,8 +60,8 @@ internal class OfflineTranslator(context: Context) {
             onDone("Download already in progress")
             return
         }
-        app.noBackupFilesDir.mkdirs()
-        val avail = runCatching { StatFs(app.noBackupFilesDir.absolutePath).availableBytes }
+        storageBase.mkdirs()
+        val avail = runCatching { StatFs(storageBase.absolutePath).availableBytes }
             .getOrDefault(Long.MAX_VALUE)
         if (avail < MIN_TRANSLATOR_FREE_BYTES) {
             main.post {
@@ -98,7 +101,12 @@ internal class OfflineTranslator(context: Context) {
     }
 
     fun getDownloadedMlKitPacks(onResult: (List<String>) -> Unit) {
-        modelManager.getDownloadedModels(TranslateRemoteModel::class.java)
+        val mgr = modelManager
+        if (mgr == null) {
+            main.post { onResult(emptyList()) }
+            return
+        }
+        mgr.getDownloadedModels(TranslateRemoteModel::class.java)
             .addOnSuccessListener { models ->
                 val reverse = mapOf(
                     TranslateLanguage.THAI to "th",
@@ -119,16 +127,21 @@ internal class OfflineTranslator(context: Context) {
             onDone("Unsupported language pack")
             return
         }
+        val mgr = modelManager
+        if (mgr == null) {
+            main.post { onDone("ML Kit unavailable on this device") }
+            return
+        }
         val conditions = DownloadConditions.Builder().build()
         val targetModel = TranslateRemoteModel.Builder(code).build()
         // Always ensure ENGLISH pivot pack is downloaded alongside TH/JA/ZH for 100% offline MY <-> Foreign.
         val englishModel = TranslateRemoteModel.Builder(TranslateLanguage.ENGLISH).build()
-        modelManager.download(targetModel, conditions)
+        mgr.download(targetModel, conditions)
             .addOnSuccessListener {
                 if (code == TranslateLanguage.ENGLISH) {
                     main.post { onDone(null) }
                 } else {
-                    modelManager.download(englishModel, conditions)
+                    mgr.download(englishModel, conditions)
                         .addOnSuccessListener { main.post { onDone(null) } }
                         .addOnFailureListener { e ->
                             main.post { onDone(e.message ?: "English pivot pack download failed") }
@@ -144,8 +157,13 @@ internal class OfflineTranslator(context: Context) {
             onDone(false)
             return
         }
+        val mgr = modelManager
+        if (mgr == null) {
+            main.post { onDone(false) }
+            return
+        }
         val model = TranslateRemoteModel.Builder(code).build()
-        modelManager.deleteDownloadedModel(model)
+        mgr.deleteDownloadedModel(model)
             .addOnSuccessListener { main.post { onDone(true) } }
             .addOnFailureListener { main.post { onDone(false) } }
     }
@@ -231,9 +249,10 @@ internal class OfflineTranslator(context: Context) {
     }
 
     private suspend fun isMlKitModelDownloaded(langCode: String): Boolean {
+        val mgr = modelManager ?: return false
         val model = TranslateRemoteModel.Builder(langCode).build()
         return suspendCancellableCoroutine { cont ->
-            modelManager.isModelDownloaded(model)
+            mgr.isModelDownloaded(model)
                 .addOnSuccessListener { ok -> if (cont.isActive) cont.resume(ok) }
                 .addOnFailureListener { if (cont.isActive) cont.resume(false) }
         }
