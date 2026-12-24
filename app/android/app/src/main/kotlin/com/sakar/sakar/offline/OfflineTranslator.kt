@@ -62,7 +62,7 @@ internal class OfflineTranslator(context: Context) {
             .getOrDefault(Long.MAX_VALUE)
         if (avail < MIN_TRANSLATOR_FREE_BYTES) {
             main.post {
-                onDone("ဖုန်း Storage မလောက်ပါ — အနည်းဆုံး 700 MB လွတ်အောင် ရှင်းပြီး ပြန်စမ်းပါ။")
+                onDone("ဖုန်းထဲတွင် နေရာလွတ် အနည်းဆုံး 750 MB လိုအပ်ပါသည်။")
             }
             return
         }
@@ -265,6 +265,6 @@ internal class OfflineTranslator(context: Context) {
         }
 
     companion object {
-        private const val MIN_TRANSLATOR_FREE_BYTES = 700L * 1024 * 1024
+        private const val MIN_TRANSLATOR_FREE_BYTES = 750L * 1024 * 1024
     }
 }

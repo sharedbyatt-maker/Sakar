@@ -716,7 +716,7 @@ internal class NaraEngine(context: Context) {
     companion object {
         private const val KEY_SELECTED_VOICE = "selected_nara_voice"
         private const val VOICES_BASE_URL =
-            "https://github.com/eimg/mboard/releases/download/voices-v1/"
+            "https://pub-2140f4ecfc92495e9e88bfb91bfff53e.r2.dev/voices-v1/"
         private const val PAGE_URL = "file:///android_asset/nara/android.html"
         private const val SAMPLE_RATE = 24000
         private const val MIN_VOICE_FREE_BYTES = 150L * 1024 * 1024

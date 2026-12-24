@@ -28,7 +28,7 @@ internal class ModelPack(private val root: File, val parts: List<Part> = RELEASE
     companion object {
         const val REVISION = "a54829110fb5e663fadd427c13270fde8636060c"
         const val VERSION = "translation-v1"
-        const val URL = "https://github.com/eimg/mboard/releases/download/$VERSION/"
+        const val URL = "https://pub-2140f4ecfc92495e9e88bfb91bfff53e.r2.dev/translation-v1/"
         val RELEASE = listOf(
             Part(
                 "tokenizer.model",
