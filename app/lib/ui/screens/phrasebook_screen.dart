@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/languages.dart';
 import '../../core/sakar_theme.dart';
 import '../../data/phrasebook_repo.dart';
 import '../../state/translator_controller.dart';
@@ -127,34 +128,78 @@ class _PhrasebookScreenState extends ConsumerState<PhrasebookScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                   child: Row(
                     children: [
-                      const Text(
-                        'အသုံးများသော စကားစုများ',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: SakarColors.textPrimary,
+                      const Expanded(
+                        child: Text(
+                          'အသုံးများသော စကားစုများ',
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: SakarColors.textPrimary,
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: SakarColors.foreignCard,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
+                      const SizedBox(width: 8),
+                      PopupMenuButton<AppLanguage>(
+                        tooltip: 'ဘာသာစကား ပြောင်းရန်',
+                        color: SakarColors.burmeseCard,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: const BorderSide(
                             color: SakarColors.subtleBorder,
                             width: 0.5,
                           ),
                         ),
-                        child: Text(
-                          foreignLang.shortCode,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: SakarColors.jadeGlow,
+                        onSelected: ctrl.setForeignLanguage,
+                        itemBuilder: (_) => AppLanguages.foreignLanguages
+                            .map(
+                              (lang) => PopupMenuItem<AppLanguage>(
+                                value: lang,
+                                child: Text(
+                                  '${lang.flag}  ${lang.burmeseName} (${lang.shortCode})',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight:
+                                        lang.apiCode == foreignLang.apiCode
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                    color: lang.apiCode == foreignLang.apiCode
+                                        ? SakarColors.jadeGlow
+                                        : SakarColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
+                          decoration: BoxDecoration(
+                            color: SakarColors.foreignCard,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: SakarColors.subtleBorder,
+                              width: 0.5,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '${foreignLang.flag} ${foreignLang.shortCode}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: SakarColors.jadeGlow,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              const Icon(
+                                Icons.arrow_drop_down_rounded,
+                                size: 18,
+                                color: SakarColors.jadeGlow,
+                              ),
+                            ],
                           ),
                         ),
                       ),
