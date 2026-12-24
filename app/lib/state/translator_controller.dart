@@ -214,6 +214,16 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     state = state.copyWith(liveTranscript: const []);
   }
 
+  void clearTexts() {
+    state = state.copyWith(
+      foreignText: '',
+      myanmarText: '',
+      clearPronunciation: true,
+      lastWasCached: false,
+      clearError: true,
+    );
+  }
+
   void toggleFlipTop() {
     state = state.copyWith(flipTopPanel: !state.flipTopPanel);
   }
@@ -440,8 +450,16 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     );
   }
 
-  Future<void> speakPhrase(String text, AppLanguage lang) async {
-    await voice.speak(text: text, language: lang, speed: state.ttsSpeed);
+  Future<void> speakPhrase(
+    String text,
+    AppLanguage lang, {
+    double? overrideSpeed,
+  }) async {
+    await voice.speak(
+      text: text,
+      language: lang,
+      speed: overrideSpeed ?? state.ttsSpeed,
+    );
   }
 
   Future<bool> activateRewardedAdFree() async {

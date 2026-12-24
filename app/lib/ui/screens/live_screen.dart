@@ -19,6 +19,8 @@ class LiveScreen extends ConsumerStatefulWidget {
 
 class _LiveScreenState extends ConsumerState<LiveScreen> {
   final TextEditingController _writeController = TextEditingController();
+  final ScrollController _foreignScroll = ScrollController();
+  final ScrollController _myanmarScroll = ScrollController();
   _TypeDirection _typeDirection = _TypeDirection.myToForeign;
   bool _chatView = false;
   final FocusNode _inputFocus = FocusNode();
@@ -34,6 +36,8 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   @override
   void dispose() {
     _writeController.dispose();
+    _foreignScroll.dispose();
+    _myanmarScroll.dispose();
     _inputFocus.dispose();
     super.dispose();
   }
@@ -67,11 +71,19 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     }
   }
 
-  void _openFullscreen(String text, AppLanguage lang) {
+  void _openFullscreen(
+    String text,
+    AppLanguage lang, {
+    String? pronunciation,
+  }) {
     if (text.trim().isEmpty) return;
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => FullscreenCardScreen(text: text, language: lang),
+        builder: (_) => FullscreenCardScreen(
+          text: text,
+          language: lang,
+          pronunciation: pronunciation,
+        ),
       ),
     );
   }
@@ -361,28 +373,37 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         children: [
                           Row(
                             children: [
-                              Text(
-                                state.foreignLang.nativeName,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: SakarColors.textSecondary,
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      state.foreignLang.nativeName,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: SakarColors.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: GestureDetector(
+                                        onTap: _openModeSheet,
+                                        child: Text(
+                                          '· $modeSummary',
+                                          overflow: TextOverflow.ellipsis,
+                                          maxLines: 1,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: SakarColors.jadeGlow,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              GestureDetector(
-                                onTap: _openModeSheet,
-                                child: Text(
-                                  '· $modeSummary',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: SakarColors.jadeGlow,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                              const Spacer(),
-                              if (state.foreignText.isNotEmpty)
+                              if (state.foreignText.isNotEmpty) ...[
                                 _PanelIcon(
                                   tooltip: 'AI ရှင်းပြချက်',
                                   icon: Icons.auto_awesome_outlined,
@@ -394,6 +415,24 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                                     contextMode: state.contextMode.apiValue,
                                   ),
                                 ),
+                                _PanelIcon(
+                                  tooltip: 'Copy',
+                                  icon: Icons.copy_rounded,
+                                  onPressed: () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: state.foreignText),
+                                    );
+                                    ScaffoldMessenger.of(context)
+                                      ..hideCurrentSnackBar()
+                                      ..showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Copy ကူးပြီးပါပြီ'),
+                                          duration: Duration(seconds: 1),
+                                        ),
+                                      );
+                                  },
+                                ),
+                              ],
                               _PanelIcon(
                                 tooltip: 'အသံဖွင့်ရန်',
                                 icon: Icons.volume_up_outlined,
@@ -411,53 +450,91 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                                 onPressed: () => _openFullscreen(
                                   state.foreignText,
                                   state.foreignLang,
+                                  pronunciation: state.foreignPronunciation,
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 4),
                           Expanded(
-                            child: Scrollbar(
-                              child: SingleChildScrollView(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      state.foreignText.isEmpty
-                                          ? '${state.foreignLang.shortCode} သို့မဟုတ် မြန်မာ စကားပြောပါ…'
-                                          : state.foreignText,
-                                      style: TextStyle(
-                                        fontSize: state.foreignText.isEmpty
-                                            ? 14.5
-                                            : (state.foreignText.length > 70
-                                                ? 16.0
-                                                : 18.5),
-                                        height: 1.45,
-                                        fontWeight: state.foreignText.isEmpty
-                                            ? FontWeight.w400
-                                            : FontWeight.w500,
-                                        color: state.foreignText.isEmpty
-                                            ? SakarColors.textMuted
-                                            : SakarColors.textPrimary,
-                                      ),
+                            child: Stack(
+                              children: [
+                                Scrollbar(
+                                  controller: _foreignScroll,
+                                  thumbVisibility:
+                                      state.foreignText.length > 60,
+                                  child: SingleChildScrollView(
+                                    controller: _foreignScroll,
+                                    padding: const EdgeInsets.only(
+                                      right: 6,
+                                      bottom: 16,
                                     ),
-                                    if (state.foreignPronunciation != null &&
-                                        state.foreignPronunciation!
-                                            .isNotEmpty) ...[
-                                      const SizedBox(height: 5),
-                                      Text(
-                                        state.foreignPronunciation!,
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          height: 1.4,
-                                          color: SakarColors.jadeTint,
-                                          fontWeight: FontWeight.w500,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          state.foreignText.isEmpty
+                                              ? '${state.foreignLang.shortCode} သို့မဟုတ် မြန်မာ စကားပြောပါ…'
+                                              : state.foreignText,
+                                          style: TextStyle(
+                                            fontSize: state.foreignText.isEmpty
+                                                ? 14.5
+                                                : (state.foreignText.length > 70
+                                                    ? 16.0
+                                                    : 18.5),
+                                            height: 1.45,
+                                            fontWeight:
+                                                state.foreignText.isEmpty
+                                                    ? FontWeight.w400
+                                                    : FontWeight.w500,
+                                            color: state.foreignText.isEmpty
+                                                ? SakarColors.textMuted
+                                                : SakarColors.textPrimary,
+                                          ),
+                                        ),
+                                        if (state.foreignPronunciation !=
+                                                null &&
+                                            state.foreignPronunciation!
+                                                .isNotEmpty) ...[
+                                          const SizedBox(height: 5),
+                                          Text(
+                                            state.foreignPronunciation!,
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              height: 1.4,
+                                              color: SakarColors.jadeTint,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (state.foreignText.isNotEmpty)
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    height: 18,
+                                    child: IgnorePointer(
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            colors: [
+                                              SakarColors.foreignCard
+                                                  .withValues(alpha: 0),
+                                              SakarColors.foreignCard,
+                                            ],
+                                          ),
                                         ),
                                       ),
-                                    ],
-                                  ],
-                                ),
-                              ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ],
@@ -518,6 +595,13 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                               ),
                             ],
                             const Spacer(),
+                            if (state.foreignText.isNotEmpty ||
+                                state.myanmarText.isNotEmpty)
+                              _PanelIcon(
+                                tooltip: 'စာရှင်းရန်',
+                                icon: Icons.close_rounded,
+                                onPressed: ctrl.clearTexts,
+                              ),
                             _PanelIcon(
                               tooltip: 'စာလုံးသေး',
                               icon: Icons.text_decrease_rounded,
@@ -558,29 +642,62 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         ),
                         const SizedBox(height: 4),
                         Expanded(
-                          child: Scrollbar(
-                            child: SingleChildScrollView(
-                              child: Text(
-                                state.myanmarText.isEmpty
-                                    ? 'မြန်မာဘာသာပြန် ဒီမှာ ပေါ်ပါမည်\nအောက်က အလယ်ခလုတ်နှိပ်ပြီး အပြန်အလှန် စကားပြောပါ'
-                                    : state.myanmarText,
-                                style: TextStyle(
-                                  fontSize: state.myanmarText.isEmpty
-                                      ? 14.5
-                                      : (state.myanmarText.length > 70
-                                              ? (state.burmeseFontSize - 2)
-                                              : state.burmeseFontSize)
-                                          .clamp(14.0, 28.0),
-                                  height: 1.5,
-                                  fontWeight: state.myanmarText.isEmpty
-                                      ? FontWeight.w400
-                                      : FontWeight.w500,
-                                  color: state.myanmarText.isEmpty
-                                      ? SakarColors.textMuted
-                                      : SakarColors.amberSubtitle,
+                          child: Stack(
+                            children: [
+                              Scrollbar(
+                                controller: _myanmarScroll,
+                                thumbVisibility: state.myanmarText.length > 60,
+                                child: SingleChildScrollView(
+                                  controller: _myanmarScroll,
+                                  padding: const EdgeInsets.only(
+                                    right: 6,
+                                    bottom: 16,
+                                  ),
+                                  child: Text(
+                                    state.myanmarText.isEmpty
+                                        ? 'မြန်မာဘာသာပြန် ဒီမှာ ပေါ်ပါမည်\nအောက်က အလယ်ခလုတ်နှိပ်ပြီး အပြန်အလှန် စကားပြောပါ'
+                                        : state.myanmarText,
+                                    style: TextStyle(
+                                      fontSize: state.myanmarText.isEmpty
+                                          ? 14.5
+                                          : (state.myanmarText.length > 70
+                                                  ? (state.burmeseFontSize - 2)
+                                                  : state.burmeseFontSize)
+                                              .clamp(14.0, 28.0),
+                                      height: 1.5,
+                                      fontWeight: state.myanmarText.isEmpty
+                                          ? FontWeight.w400
+                                          : FontWeight.w500,
+                                      color: state.myanmarText.isEmpty
+                                          ? SakarColors.textMuted
+                                          : SakarColors.amberSubtitle,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                              if (state.myanmarText.isNotEmpty)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  height: 18,
+                                  child: IgnorePointer(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            SakarColors.burmeseCard
+                                                .withValues(alpha: 0),
+                                            SakarColors.burmeseCard,
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ],
@@ -649,6 +766,26 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         contentPadding: const EdgeInsets.only(left: 6),
                       ),
                     ),
+                  ),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _writeController,
+                    builder: (_, val, __) => val.text.isEmpty
+                        ? const SizedBox.shrink()
+                        : IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 28,
+                              minHeight: 28,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            tooltip: 'ရှင်းရန်',
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              size: 17,
+                              color: SakarColors.textMuted,
+                            ),
+                            onPressed: () => _writeController.clear(),
+                          ),
                   ),
                   const SizedBox(width: 6),
                   GestureDetector(
