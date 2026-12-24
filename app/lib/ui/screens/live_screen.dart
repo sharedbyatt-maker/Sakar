@@ -248,7 +248,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     return Container(
       decoration: SakarColors.topGlowBackground,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
         child: Column(
           children: [
             // 1. Clean Top Header Bar (Single Row, Calm & Uncluttered)
@@ -808,7 +808,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
               ),
             ),
 
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
 
             // 5. Equal 50/50 Push-to-Talk Mic Buttons (Single LIVE Orb is in the Dock!)
             Row(
@@ -816,6 +816,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                 Expanded(
                   child: _MicButton(
                     label: '${state.foreignLang.shortCode} ပြော',
+                    accentColor: SakarColors.jadeGlow,
                     isRecording: state.activeMic == ActiveMic.foreign,
                     onPressed: () => ctrl.toggleMic(ActiveMic.foreign),
                   ),
@@ -824,6 +825,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                 Expanded(
                   child: _MicButton(
                     label: 'မြန်မာ ပြော',
+                    accentColor: SakarColors.amberSubtitle,
                     isRecording: state.activeMic == ActiveMic.myanmar,
                     onPressed: () => ctrl.toggleMic(ActiveMic.myanmar),
                   ),
@@ -969,46 +971,98 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
 
 class _MicButton extends StatelessWidget {
   final String label;
+  final Color accentColor;
   final bool isRecording;
   final VoidCallback onPressed;
 
   const _MicButton({
     required this.label,
+    required this.accentColor,
     required this.isRecording,
     required this.onPressed,
   });
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      child: FilledButton.icon(
-        style: FilledButton.styleFrom(
-          backgroundColor: isRecording
+    final borderRadius = BorderRadius.circular(18);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        gradient: isRecording
+            ? const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0xFFF87171),
+                  SakarColors.recordingCoral,
+                ],
+              )
+            : const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0xFF1B353F),
+                  Color(0xFF12252C),
+                ],
+              ),
+        border: Border.all(
+          color: isRecording
               ? SakarColors.recordingCoral
-              : SakarColors.burmeseCard,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(
-              color: isRecording
-                  ? SakarColors.recordingCoral
-                  : SakarColors.subtleBorder,
-              width: 0.75,
+              : Colors.white.withValues(alpha: 0.13),
+          width: 0.85,
+        ),
+        boxShadow: [
+          isRecording
+              ? BoxShadow(
+                  color: SakarColors.recordingCoral.withValues(alpha: 0.38),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                )
+              : const BoxShadow(
+                  color: Color(0x66000000),
+                  blurRadius: 12,
+                  offset: Offset(0, 5),
+                ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: borderRadius,
+          onTap: onPressed,
+          child: SizedBox(
+            height: 50,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isRecording
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : accentColor.withValues(alpha: 0.15),
+                  ),
+                  child: Icon(
+                    isRecording ? Icons.stop_rounded : Icons.mic_rounded,
+                    size: 16,
+                    color: isRecording ? Colors.white : accentColor,
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    color: SakarColors.textPrimary,
+                  ),
+                ),
+              ],
             ),
           ),
-          textStyle: const TextStyle(
-            fontSize: 14.5,
-            fontWeight: FontWeight.w600,
-          ),
         ),
-        onPressed: onPressed,
-        icon: Icon(
-          isRecording ? Icons.stop_rounded : Icons.mic_none_rounded,
-          size: 19,
-        ),
-        label: Text(label),
       ),
     );
   }
