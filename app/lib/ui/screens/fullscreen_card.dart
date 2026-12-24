@@ -51,6 +51,7 @@ class _FullscreenCardScreenState extends ConsumerState<FullscreenCardScreen> {
   }
 
   void _adjustFont(double delta) {
+    HapticFeedback.selectionClick();
     setState(() {
       _fontSize = (_fontSize + delta).clamp(14.0, 48.0);
     });
@@ -202,6 +203,7 @@ class _FullscreenCardScreenState extends ConsumerState<FullscreenCardScreen> {
                           ),
                         ),
                         onPressed: () {
+                          HapticFeedback.lightImpact();
                           Clipboard.setData(ClipboardData(text: widget.text));
                           ScaffoldMessenger.of(context)
                             ..hideCurrentSnackBar()

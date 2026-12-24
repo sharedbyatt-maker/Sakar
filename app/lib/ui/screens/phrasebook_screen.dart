@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/languages.dart';
 import '../../core/sakar_theme.dart';
@@ -151,7 +152,10 @@ class _PhrasebookScreenState extends ConsumerState<PhrasebookScreen> {
                             width: 0.5,
                           ),
                         ),
-                        onSelected: ctrl.setForeignLanguage,
+                        onSelected: (lang) {
+                          HapticFeedback.selectionClick();
+                          ctrl.setForeignLanguage(lang);
+                        },
                         itemBuilder: (_) => AppLanguages.foreignLanguages
                             .map(
                               (lang) => PopupMenuItem<AppLanguage>(

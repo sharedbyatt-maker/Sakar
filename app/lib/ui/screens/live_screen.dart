@@ -43,6 +43,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
   }
 
   void _cycleDirection() {
+    HapticFeedback.selectionClick();
     setState(() {
       switch (_typeDirection) {
         case _TypeDirection.myToForeign:
@@ -132,7 +133,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                           child: _FilterPill(
                             label: c.label,
                             selected: sel,
-                            onTap: () => ctrl.setContextMode(c),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              ctrl.setContextMode(c);
+                            },
                           ),
                         ),
                       );
@@ -153,6 +157,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         label: 'ယဉ်ကျေး',
                         selected: st.toneMode == 'polite',
                         onTap: () {
+                          HapticFeedback.selectionClick();
                           if (st.toneMode != 'polite') ctrl.toggleToneMode();
                         },
                       ),
@@ -161,6 +166,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         label: 'ရင်းနှီး',
                         selected: st.toneMode == 'casual',
                         onTap: () {
+                          HapticFeedback.selectionClick();
                           if (st.toneMode != 'casual') ctrl.toggleToneMode();
                         },
                       ),
@@ -172,7 +178,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                               ? 'ကျား (ครับ)'
                               : 'မ (ค่ะ)',
                           selected: true,
-                          onTap: ctrl.toggleSpeakerGender,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            ctrl.toggleSpeakerGender();
+                          },
                         ),
                       ],
                     ],
@@ -271,7 +280,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                             lang.apiCode == state.foreignLang.apiCode;
                         return Expanded(
                           child: GestureDetector(
-                            onTap: () => ctrl.setForeignLanguage(lang),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              ctrl.setForeignLanguage(lang);
+                            },
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 160),
                               padding: const EdgeInsets.symmetric(vertical: 7),
@@ -329,7 +341,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         ? SakarColors.jadeGlow
                         : SakarColors.textSecondary,
                   ),
-                  onPressed: () => setState(() => _chatView = !_chatView),
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _chatView = !_chatView);
+                  },
                 ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
@@ -341,7 +356,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                         ? SakarColors.jadeGlow
                         : SakarColors.textSecondary,
                   ),
-                  onPressed: ctrl.toggleFlipTop,
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    ctrl.toggleFlipTop();
+                  },
                 ),
               ],
             ),
@@ -419,6 +437,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                                   tooltip: 'Copy',
                                   icon: Icons.copy_rounded,
                                   onPressed: () {
+                                    HapticFeedback.lightImpact();
                                     Clipboard.setData(
                                       ClipboardData(text: state.foreignText),
                                     );
@@ -650,6 +669,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                               onPressed: state.myanmarText.isEmpty
                                   ? null
                                   : () {
+                                      HapticFeedback.lightImpact();
                                       Clipboard.setData(
                                         ClipboardData(text: state.myanmarText),
                                       );
@@ -1061,7 +1081,10 @@ class _MicButton extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: borderRadius,
-          onTap: onPressed,
+          onTap: () {
+            HapticFeedback.lightImpact();
+            onPressed();
+          },
           child: SizedBox(
             height: 50,
             child: Row(

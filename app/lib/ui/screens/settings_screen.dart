@@ -146,6 +146,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   title: 'SentencePiece & CMUdict',
                   detail: 'Apache 2.0 / BSD Notice · Google / CMU',
                 ),
+                _LicenseLine(
+                  title: 'Plus Jakarta Sans & Noto Sans Myanmar',
+                  detail: 'SIL Open Font License 1.1 · Google Fonts',
+                ),
               ],
             ),
           ),

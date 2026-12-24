@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../core/sakar_theme.dart';
@@ -81,6 +82,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
   }
 
   void _selectTab(int next) {
+    if (next != _index) {
+      HapticFeedback.selectionClick();
+    }
     if (_index == 2 && next != 2) {
       ref.read(translatorControllerProvider.notifier).stopLiveMode();
     }
@@ -210,6 +214,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   top: 0,
                   child: GestureDetector(
                     onTap: () {
+                      HapticFeedback.mediumImpact();
                       if (_index != 2) {
                         _selectTab(2);
                       } else {

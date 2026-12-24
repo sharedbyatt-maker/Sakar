@@ -64,6 +64,8 @@ class SakarTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
+      fontFamily: 'PlusJakartaSans',
+      fontFamilyFallback: const ['NotoSansMyanmar'],
       colorScheme: colorScheme,
       scaffoldBackgroundColor: SakarColors.obsidianCanvas,
       appBarTheme: const AppBarTheme(
@@ -71,6 +73,8 @@ class SakarTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         titleTextStyle: TextStyle(
+          fontFamily: 'PlusJakartaSans',
+          fontFamilyFallback: ['NotoSansMyanmar'],
           fontSize: 18,
           fontWeight: FontWeight.w600,
           letterSpacing: -0.2,
@@ -95,6 +99,8 @@ class SakarTheme {
         selectedColor: SakarColors.sakarJade.withValues(alpha: 0.28),
         side: const BorderSide(color: SakarColors.subtleBorder, width: 0.5),
         labelStyle: const TextStyle(
+          fontFamily: 'PlusJakartaSans',
+          fontFamilyFallback: ['NotoSansMyanmar'],
           fontSize: 12,
           color: SakarColors.textPrimary,
         ),

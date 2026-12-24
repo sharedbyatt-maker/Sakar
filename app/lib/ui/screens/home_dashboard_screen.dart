@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/languages.dart';
 import '../../core/sakar_theme.dart';
@@ -61,7 +62,10 @@ class HomeDashboardScreen extends ConsumerWidget {
                     width: 0.5,
                   ),
                 ),
-                onSelected: ctrl.setForeignLanguage,
+                onSelected: (lang) {
+                  HapticFeedback.selectionClick();
+                  ctrl.setForeignLanguage(lang);
+                },
                 itemBuilder: (_) => AppLanguages.foreignLanguages
                     .map(
                       (lang) => PopupMenuItem<AppLanguage>(
@@ -162,6 +166,7 @@ class HomeDashboardScreen extends ConsumerWidget {
                   flex: 55,
                   child: GestureDetector(
                     onTap: () {
+                      HapticFeedback.mediumImpact();
                       onOpenLive();
                       if (!state.liveModeActive) {
                         ctrl.toggleLiveMode();
