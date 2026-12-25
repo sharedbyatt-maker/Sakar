@@ -1,9 +1,72 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/sakar_theme.dart';
 import '../../services/offline_ai_service.dart';
 import '../../state/translator_controller.dart';
+
+class _OfflineUiModel {
+  final OfflineAiStatus status;
+  final String? downloadingVoiceId;
+  final int voicePercent;
+  final bool downloadingTranslator;
+  final int translatorPercent;
+  final String translatorStage;
+  final Set<String> busyMlKit;
+
+  const _OfflineUiModel({
+    this.status = const OfflineAiStatus(),
+    this.downloadingVoiceId,
+    this.voicePercent = 0,
+    this.downloadingTranslator = false,
+    this.translatorPercent = 0,
+    this.translatorStage = '',
+    this.busyMlKit = const {},
+  });
+
+  _OfflineUiModel copyWith({
+    OfflineAiStatus? status,
+    String? downloadingVoiceId,
+    bool clearDownloadingVoice = false,
+    int? voicePercent,
+    bool? downloadingTranslator,
+    int? translatorPercent,
+    String? translatorStage,
+    Set<String>? busyMlKit,
+  }) {
+    return _OfflineUiModel(
+      status: status ?? this.status,
+      downloadingVoiceId: clearDownloadingVoice
+          ? null
+          : (downloadingVoiceId ?? this.downloadingVoiceId),
+      voicePercent: voicePercent ?? this.voicePercent,
+      downloadingTranslator:
+          downloadingTranslator ?? this.downloadingTranslator,
+      translatorPercent: translatorPercent ?? this.translatorPercent,
+      translatorStage: translatorStage ?? this.translatorStage,
+      busyMlKit: busyMlKit ?? this.busyMlKit,
+    );
+  }
+}
+
+String _burmeseVoiceName(OfflineVoiceInfo v) {
+  return switch (v.id) {
+    'htet-myat' => 'ထက်မြတ်',
+    'shoon' => 'ရွှန်း',
+    'thazin' => 'သဇင်',
+    'ko-banyar' => 'ကိုဗညား',
+    _ => v.title,
+  };
+}
+
+String _translatorStageLabel(String stage) {
+  return switch (stage) {
+    'expanding' => 'ပြင်ဆင်နေတယ်…',
+    'verifying' => 'စစ်ဆေးနေတယ်…',
+    _ => 'ဒေါင်းနေတယ်…',
+  };
+}
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -13,14 +76,9 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  OfflineAiStatus _offline = const OfflineAiStatus();
+  final ValueNotifier<_OfflineUiModel> _ui =
+      ValueNotifier(const _OfflineUiModel());
   StreamSubscription<Map<String, dynamic>>? _sub;
-  String? _downloadingVoiceId;
-  int _voicePercent = 0;
-  bool _downloadingTranslator = false;
-  int _translatorPercent = 0;
-  String _translatorStage = '';
-  final Set<String> _busyMlKit = {};
 
   @override
   void initState() {
@@ -32,15 +90,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   void dispose() {
     _sub?.cancel();
+    _ui.dispose();
     super.dispose();
   }
 
   Future<void> _refreshStatus() async {
-    final status =
-        await ref.read(translatorControllerProvider.notifier).refreshOfflineStatus();
-    if (mounted) {
-      setState(() => _offline = status);
-    }
+    final status = await ref
+        .read(translatorControllerProvider.notifier)
+        .refreshOfflineStatus();
+    if (!mounted) return;
+    _ui.value = _ui.value.copyWith(status: status);
   }
 
   void _handleEvent(Map<String, dynamic> ev) {
@@ -51,21 +110,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final pct = (ev['percent'] as num?)?.toInt() ?? 0;
       final done = ev['done'] == true;
       final err = ev['error'] as String?;
-      setState(() {
-        if (done) {
-          _downloadingVoiceId = null;
-          _voicePercent = 0;
-        } else {
-          _downloadingVoiceId = id;
-          _voicePercent = pct;
-        }
-      });
+      _ui.value = done
+          ? _ui.value.copyWith(clearDownloadingVoice: true, voicePercent: 0)
+          : _ui.value.copyWith(downloadingVoiceId: id, voicePercent: pct);
       if (done) {
         _refreshStatus();
         if (err != null && err != 'Cancelled') {
-          _snack('အသံဒေါင်းလုဒ် မအောင်မြင်ပါ: $err');
+          _snack('အသံဒေါင်းလုဒ် မအောင်မြင်ပါ — ပြန်စမ်းကြည့်ပါ');
         } else if (err == null) {
-          _snack('Offline မြန်မာအသံ သွင်းပြီးပါပြီ ✓');
+          _snack('မြန်မာအသံ သွင်းပြီးပါပြီ ✓');
         }
       }
     } else if (type == 'translatorProgress') {
@@ -73,21 +126,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final stage = ev['stage']?.toString() ?? '';
       final done = ev['done'] == true;
       final err = ev['error'] as String?;
-      setState(() {
-        if (done) {
-          _downloadingTranslator = false;
-          _translatorPercent = 0;
-          _translatorStage = '';
-        } else {
-          _downloadingTranslator = true;
-          _translatorPercent = pct;
-          _translatorStage = stage;
-        }
-      });
+      _ui.value = done
+          ? _ui.value.copyWith(
+              downloadingTranslator: false,
+              translatorPercent: 0,
+              translatorStage: '',
+            )
+          : _ui.value.copyWith(
+              downloadingTranslator: true,
+              translatorPercent: pct,
+              translatorStage: stage,
+            );
       if (done) {
         _refreshStatus();
         if (err != null && err != 'Cancelled') {
-          _snack('Offline ဘာသာပြန် Pack မအောင်မြင်ပါ: $err');
+          _snack('Offline ဘာသာပြန် Pack မအောင်မြင်ပါ — ပြန်စမ်းကြည့်ပါ');
         } else if (err == null) {
           _snack('Offline ဘာသာပြန် Pack သွင်းပြီးပါပြီ ✓');
         }
@@ -102,30 +155,424 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  void _showLicensesSheet() {
+  void _openVoicesSheet() {
+    final ai = ref.read(offlineAiServiceProvider);
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: SakarColors.burmeseCard,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => SafeArea(
+        child: ValueListenableBuilder<_OfflineUiModel>(
+          valueListenable: _ui,
+          builder: (context, model, __) {
+            final voices = model.status.voices;
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const _SheetHandle(),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'မြန်မာ အသံထွက်',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: SakarColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'အင်တာနက်မလိုဘဲ မြန်မာစာကို အသံထွက်ဖတ်ပြပေးမယ်',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: SakarColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  if (voices.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Center(
+                        child: Text(
+                          'အသံစာရင်း ရယူနေပါတယ်…',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: SakarColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    Container(
+                      decoration: BoxDecoration(
+                        color: SakarColors.foreignCard,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: SakarColors.subtleBorder,
+                          width: 0.5,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < voices.length; i++) ...[
+                            if (i > 0)
+                              const Divider(
+                                height: 1,
+                                indent: 16,
+                                endIndent: 16,
+                              ),
+                            _VoiceRow(
+                              voice: voices[i],
+                              isDownloading:
+                                  model.downloadingVoiceId == voices[i].id,
+                              progressPercent: model.voicePercent,
+                              anyDownloading: model.downloadingVoiceId != null,
+                              onDownload: () {
+                                HapticFeedback.lightImpact();
+                                ai.downloadVoice(voices[i].id);
+                              },
+                              onCancel: () {
+                                HapticFeedback.selectionClick();
+                                ai.cancelVoiceDownload();
+                              },
+                              onSelect: () async {
+                                HapticFeedback.selectionClick();
+                                await ai.selectVoice(voices[i].id);
+                                await _refreshStatus();
+                              },
+                              onDelete: () async {
+                                HapticFeedback.lightImpact();
+                                await ai.deleteVoice(voices[i].id);
+                                await _refreshStatus();
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _openTranslatorSheet() {
+    final ai = ref.read(offlineAiServiceProvider);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: SakarColors.burmeseCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => SafeArea(
+        child: ValueListenableBuilder<_OfflineUiModel>(
+          valueListenable: _ui,
+          builder: (context, model, __) {
+            final status = model.status;
+            final baseMb = status.translatorSizeMb > 0
+                ? status.translatorSizeMb.round()
+                : 254;
+            final stageLabel = _translatorStageLabel(model.translatorStage);
+
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const _SheetHandle(),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Offline ဘာသာပြန်',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: SakarColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'အင်တာနက်မရှိတဲ့နေရာတွေမှာ သုံးဖို့ ကြိုဒေါင်းထားနိုင်တယ်',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: SakarColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: SakarColors.foreignCard,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: SakarColors.subtleBorder,
+                        width: 0.5,
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'မြန်မာ ⇄ အင်္ဂလိပ်',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: SakarColors.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          status.translatorReady
+                                              ? 'သွင်းပြီးပါပြီ · အဆင်သင့်'
+                                              : 'အခြေခံ Pack · ~$baseMb MB',
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: SakarColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (model.downloadingTranslator)
+                                    TextButton(
+                                      onPressed: () {
+                                        HapticFeedback.selectionClick();
+                                        ai.cancelTranslatorDownload();
+                                      },
+                                      child: const Text(
+                                        'ပယ်ဖျက်',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: SakarColors.recordingCoral,
+                                        ),
+                                      ),
+                                    )
+                                  else if (status.translatorReady)
+                                    IconButton(
+                                      tooltip: 'ဖျက်မယ်',
+                                      icon: const Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 20,
+                                        color: SakarColors.textSecondary,
+                                      ),
+                                      onPressed: () async {
+                                        HapticFeedback.lightImpact();
+                                        await ai.deleteTranslator();
+                                        final st = ref
+                                            .read(translatorControllerProvider);
+                                        if (st.offlineModeOnly) {
+                                          await ref
+                                              .read(
+                                                translatorControllerProvider
+                                                    .notifier,
+                                              )
+                                              .setOfflineModeOnly(false);
+                                        }
+                                        await _refreshStatus();
+                                      },
+                                    )
+                                  else
+                                    _TonalPillButton(
+                                      label: 'ဒေါင်းမယ်',
+                                      onTap: () {
+                                        HapticFeedback.lightImpact();
+                                        ai.downloadTranslator();
+                                      },
+                                    ),
+                                ],
+                              ),
+                              if (model.downloadingTranslator) ...[
+                                const SizedBox(height: 10),
+                                LinearProgressIndicator(
+                                  value: model.translatorPercent > 0
+                                      ? model.translatorPercent / 100.0
+                                      : null,
+                                  color: SakarColors.jadeGlow,
+                                  backgroundColor: SakarColors.obsidianCanvas,
+                                  minHeight: 4,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  '$stageLabel ${model.translatorPercent}%',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: SakarColors.jadeGlow,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+                              const Text(
+                                'ထပ်ဆောင်း ဘာသာစကားများ',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: SakarColors.textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final item in const [
+                                    ('th', 'ထိုင်း (TH)'),
+                                    ('ja', 'ဂျပန် (JP)'),
+                                    ('zh-Hans', 'တရုတ် (CN)'),
+                                  ])
+                                    _MlKitPackChip(
+                                      label: item.$2,
+                                      installed:
+                                          status.mlKitPacks.contains(item.$1),
+                                      busy: model.busyMlKit.contains(item.$1),
+                                      onTap: () async {
+                                        HapticFeedback.selectionClick();
+                                        final code = item.$1;
+                                        final installed =
+                                            status.mlKitPacks.contains(code);
+                                        final nextBusy =
+                                            Set<String>.from(model.busyMlKit)
+                                              ..add(code);
+                                        _ui.value = _ui.value
+                                            .copyWith(busyMlKit: nextBusy);
+                                        if (installed) {
+                                          await ai.deleteMlKitPack(code);
+                                        } else {
+                                          final err =
+                                              await ai.downloadMlKitPack(code);
+                                          if (err != null) {
+                                            _snack(
+                                              '${item.$2} Pack ဒေါင်းလို့မရပါ',
+                                            );
+                                          }
+                                        }
+                                        if (mounted) {
+                                          final doneBusy = Set<String>.from(
+                                            _ui.value.busyMlKit,
+                                          )..remove(code);
+                                          _ui.value = _ui.value
+                                              .copyWith(busyMlKit: doneBusy);
+                                        }
+                                        await _refreshStatus();
+                                      },
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (status.translatorReady) ...[
+                          const Divider(height: 1, indent: 16, endIndent: 16),
+                          Consumer(
+                            builder: (context, ref, _) {
+                              final offlineOnly = ref.watch(
+                                translatorControllerProvider
+                                    .select((s) => s.offlineModeOnly),
+                              );
+                              return SwitchListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 2,
+                                ),
+                                activeTrackColor: SakarColors.jadeGlow
+                                    .withValues(alpha: 0.45),
+                                activeThumbColor: SakarColors.jadeGlow,
+                                title: const Text(
+                                  'အင်တာနက်မလို Mode',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: SakarColors.textPrimary,
+                                  ),
+                                ),
+                                subtitle: const Text(
+                                  'အင်တာနက်မသုံးဘဲ ဖုန်းထဲကနေပဲ ဘာသာပြန်',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: SakarColors.textSecondary,
+                                  ),
+                                ),
+                                value: offlineOnly,
+                                onChanged: (v) {
+                                  HapticFeedback.selectionClick();
+                                  ref
+                                      .read(
+                                        translatorControllerProvider.notifier,
+                                      )
+                                      .setOfflineModeOnly(v);
+                                },
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _showAboutSheet() {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: SakarColors.burmeseCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (_) => const SafeArea(
         child: Padding(
-          padding: EdgeInsets.fromLTRB(20, 18, 20, 24),
+          padding: EdgeInsets.fromLTRB(20, 10, 20, 24),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                _SheetHandle(),
+                SizedBox(height: 14),
                 Text(
-                  'Open-Source Licenses & Credits',
+                  'Sakar · v1.0.0',
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 17,
                     fontWeight: FontWeight.w700,
                     color: SakarColors.textPrimary,
                   ),
                 ),
-                SizedBox(height: 12),
+                SizedBox(height: 2),
+                Text(
+                  'Open-Source Licenses & Credits',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: SakarColors.textSecondary,
+                  ),
+                ),
+                SizedBox(height: 14),
                 _LicenseLine(
                   title: 'MBoard Integration Architecture',
                   detail: 'MIT License · github.com/eimg/mboard',
@@ -164,464 +611,375 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final ctrl = ref.read(translatorControllerProvider.notifier);
     final ai = ref.read(offlineAiServiceProvider);
 
-    final stageLabel = switch (_translatorStage) {
-      'expanding' => 'ဖြည်နေသည်…',
-      'verifying' => 'စစ်ဆေးနေသည်…',
-      _ => 'ဒေါင်းလုဒ်ဆွဲနေသည်…',
-    };
-
     return Container(
       decoration: SakarColors.topGlowBackground,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          SakarColors.dockClearance,
-        ),
-        children: [
-          const Text(
-            'ဆက်တင်များ',
-            style: TextStyle(
-              fontSize: 19,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.2,
-              color: SakarColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 16),
+      child: ValueListenableBuilder<_OfflineUiModel>(
+        valueListenable: _ui,
+        builder: (context, model, __) {
+          final status = model.status;
+          final selectedVoice = status.voices
+              .where((v) => v.installed && v.selected)
+              .cast<OfflineVoiceInfo?>()
+              .firstOrNull;
+          final voiceSubtitle = model.downloadingVoiceId != null
+              ? 'ဒေါင်းနေတယ် ${model.voicePercent}%'
+              : selectedVoice != null
+                  ? '${_burmeseVoiceName(selectedVoice)} · အဆင်သင့်'
+                  : 'အသံ ၄ မျိုး ရွေးဒေါင်းနိုင် · 56 MB';
 
-          // Section 1: Voice & Translation
-          const _SectionLabel('အသံနှင့် ဘာသာပြန်'),
-          const SizedBox(height: 6),
-          _CardGroup(
+          final packCount = status.mlKitPacks.length;
+          final translatorSubtitle = model.downloadingTranslator
+              ? '${_translatorStageLabel(model.translatorStage)} ${model.translatorPercent}%'
+              : status.translatorReady
+                  ? (state.offlineModeOnly ? 'Offline Mode ဖွင့်ထား' : 'အဆင်သင့်') +
+                      (packCount > 0 ? ' · +$packCount ဘာသာ' : '')
+                  : 'ဘာသာစကား Pack များ ဒေါင်းရန်';
+
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(
+              16,
+              14,
+              16,
+              SakarColors.dockClearance,
+            ),
             children: [
-              _ToggleRow(
-                title: 'အလိုအလျောက် အသံထွက်',
-                subtitle: 'ဘာသာပြန်ပြီးတာနဲ့ အလိုလို အသံဖွင့်ပေးမည်',
-                value: state.autoSpeakForeign,
-                onChanged: ctrl.setAutoSpeak,
+              const Padding(
+                padding: EdgeInsets.only(left: 2),
+                child: Text(
+                  'ဆက်တင်',
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                    color: SakarColors.textPrimary,
+                  ),
+                ),
               ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              _ToggleRow(
-                title: 'စကားပြောပုံစံ မြန်မာစာ',
-                subtitle: 'ပါတယ် (ဖွင့်) · ပါသည် (ပိတ်)',
-                value: state.spokenBurmese,
-                onChanged: ctrl.setSpokenBurmese,
-              ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              const SizedBox(height: 18),
+
+              // 1. Voice & Translation
+              const _SectionLabel('အသံနှင့် ဘာသာပြန်'),
+              const SizedBox(height: 8),
+              _CardGroup(
+                children: [
+                  _IconToggleRow(
+                    icon: Icons.volume_up_outlined,
+                    title: 'အလိုလို အသံဖွင့်',
+                    subtitle: 'ဘာသာပြန်ပြီးတာနဲ့ အသံဖွင့်ပေးမယ်',
+                    value: state.autoSpeakForeign,
+                    onChanged: (v) {
+                      HapticFeedback.selectionClick();
+                      ctrl.setAutoSpeak(v);
+                    },
+                  ),
+                  const Divider(height: 1, indent: 56, endIndent: 16),
+                  _IconToggleRow(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    title: 'စကားပြောပုံစံ မြန်မာစာ',
+                    subtitle: 'ပါတယ် (ဖွင့်) · ပါသည် (ပိတ်)',
+                    value: state.spokenBurmese,
+                    onChanged: (v) {
+                      HapticFeedback.selectionClick();
+                      ctrl.setSpokenBurmese(v);
+                    },
+                  ),
+                  const Divider(height: 1, indent: 56, endIndent: 16),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'အသံထွက် အမြန်နှုန်း',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: SakarColors.textPrimary,
-                          ),
+                        Row(
+                          children: [
+                            const _RowIcon(Icons.speed_rounded),
+                            const SizedBox(width: 12),
+                            const Text(
+                              'အသံအမြန်နှုန်း',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: SakarColors.textPrimary,
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(
+                              '${state.ttsSpeed.toStringAsFixed(2)}x',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: SakarColors.jadeGlow,
+                              ),
+                            ),
+                          ],
                         ),
-                        const Spacer(),
-                        Text(
-                          '${state.ttsSpeed.toStringAsFixed(2)}x',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: SakarColors.jadeGlow,
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: SakarColors.obsidianCanvas,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Row(
+                            children: [
+                              _SpeedPill(
+                                label: '0.75x',
+                                selected: state.ttsSpeed == 0.75,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  ctrl.setTtsSpeed(0.75);
+                                },
+                              ),
+                              _SpeedPill(
+                                label: '1.0x',
+                                selected: state.ttsSpeed == 1.0,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  ctrl.setTtsSpeed(1.0);
+                                },
+                              ),
+                              _SpeedPill(
+                                label: '1.15x',
+                                selected: state.ttsSpeed == 1.15,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  ctrl.setTtsSpeed(1.15);
+                                },
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: SakarColors.obsidianCanvas,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Row(
-                        children: [
-                          _SpeedPill(
-                            label: '0.75x',
-                            selected: state.ttsSpeed == 0.75,
-                            onTap: () => ctrl.setTtsSpeed(0.75),
-                          ),
-                          _SpeedPill(
-                            label: '1.0x',
-                            selected: state.ttsSpeed == 1.0,
-                            onTap: () => ctrl.setTtsSpeed(1.0),
-                          ),
-                          _SpeedPill(
-                            label: '1.15x',
-                            selected: state.ttsSpeed == 1.15,
-                            onTap: () => ctrl.setTtsSpeed(1.15),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          // Section 2: Offline AI Engines (Android only)
-          if (ai.isSupported) ...[
-            const SizedBox(height: 18),
-            const _SectionLabel('Offline AI အင်ဂျင်များ (အင်တာနက်မလို)'),
-            const SizedBox(height: 6),
-
-            // 2a. Offline Burmese Mic (Freococo ASR)
-            _CardGroup(
-              children: [
-                _ToggleRow(
-                  title: 'Offline မြန်မာ Mic (Freococo)',
-                  subtitle: _offline.asrAvailable
-                      ? 'အဆင်သင့် · Google Services မလိုဘဲ စကားဖမ်း'
-                      : 'အသုံးမပြုနိုင်သေးပါ',
-                  value: state.preferOfflineBurmeseMic && _offline.asrAvailable,
-                  onChanged: _offline.asrAvailable
-                      ? ctrl.setPreferOfflineBurmeseMic
-                      : (_) {},
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            // 2b. Offline Burmese Voices (Nara Mini v1)
-            _CardGroup(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-                  child: Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Offline မြန်မာအသံထွက် (Nara Mini)',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: SakarColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        _offline.hasInstalledVoice ? 'အဆင်သင့်' : '~56 MB',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: _offline.hasInstalledVoice
-                              ? SakarColors.jadeGlow
-                              : SakarColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (_offline.voices.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 4, 16, 14),
-                    child: Text(
-                      'အသံစာရင်း ရယူနေပါသည်…',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: SakarColors.textSecondary,
-                      ),
-                    ),
-                  )
-                else
-                  for (var i = 0; i < _offline.voices.length; i++) ...[
-                    if (i > 0)
-                      const Divider(height: 1, indent: 16, endIndent: 16),
-                    _VoiceRow(
-                      voice: _offline.voices[i],
-                      isDownloading:
-                          _downloadingVoiceId == _offline.voices[i].id,
-                      progressPercent: _voicePercent,
-                      anyDownloading: _downloadingVoiceId != null,
-                      onDownload: () =>
-                          ai.downloadVoice(_offline.voices[i].id),
-                      onCancel: () => ai.cancelVoiceDownload(),
-                      onSelect: () async {
-                        await ai.selectVoice(_offline.voices[i].id);
-                        await _refreshStatus();
-                      },
-                      onDelete: () async {
-                        await ai.deleteVoice(_offline.voices[i].id);
-                        await _refreshStatus();
-                      },
-                    ),
-                  ],
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            // 2c. Offline 5-Language Translator Pack
-            _CardGroup(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Offline ဘာသာပြန် Pack',
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: SakarColors.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  _offline.translatorReady
-                                      ? 'MY ⇄ EN အဆင်သင့် (အင်တာနက်မလို)'
-                                      : 'MY ⇄ EN (~${_offline.translatorSizeMb > 0 ? _offline.translatorSizeMb.round() : 254} MB)',
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    color: SakarColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (_downloadingTranslator)
-                            TextButton(
-                              onPressed: ai.cancelTranslatorDownload,
-                              child: const Text(
-                                'ပယ်ဖျက်',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: SakarColors.recordingCoral,
-                                ),
-                              ),
-                            )
-                          else if (_offline.translatorReady)
-                            IconButton(
-                              tooltip: 'ဖျက်ရန်',
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                size: 20,
-                                color: SakarColors.textSecondary,
-                              ),
-                              onPressed: () async {
-                                await ai.deleteTranslator();
-                                if (state.offlineModeOnly) {
-                                  await ctrl.setOfflineModeOnly(false);
-                                }
-                                await _refreshStatus();
-                              },
-                            )
-                          else
-                            _TonalPillButton(
-                              label: 'ဒေါင်းလုဒ်',
-                              onTap: () => ai.downloadTranslator(),
-                            ),
-                        ],
-                      ),
-                      if (_downloadingTranslator) ...[
-                        const SizedBox(height: 8),
-                        LinearProgressIndicator(
-                          value: _translatorPercent > 0
-                              ? _translatorPercent / 100.0
-                              : null,
-                          color: SakarColors.jadeGlow,
-                          backgroundColor: SakarColors.obsidianCanvas,
-                          minHeight: 4,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '$stageLabel $_translatorPercent%',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: SakarColors.jadeGlow,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final item in const [
-                            ('th', 'ထိုင်း (TH)'),
-                            ('ja', 'ဂျပန် (JP)'),
-                            ('zh-Hans', 'တရုတ် (CN)'),
-                          ])
-                            _MlKitPackChip(
-                              label: item.$2,
-                              installed: _offline.mlKitPacks.contains(item.$1),
-                              busy: _busyMlKit.contains(item.$1),
-                              onTap: () async {
-                                final code = item.$1;
-                                final installed =
-                                    _offline.mlKitPacks.contains(code);
-                                setState(() => _busyMlKit.add(code));
-                                if (installed) {
-                                  await ai.deleteMlKitPack(code);
-                                } else {
-                                  final err =
-                                      await ai.downloadMlKitPack(code);
-                                  if (err != null) {
-                                    _snack('${item.$2} pack မရပါ: $err');
-                                  }
-                                }
-                                if (mounted) {
-                                  setState(() => _busyMlKit.remove(code));
-                                }
-                                await _refreshStatus();
-                              },
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                if (_offline.translatorReady) ...[
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-                  _ToggleRow(
-                    title: 'အင်တာနက်မလို Mode',
-                    subtitle: 'ဖွင့်ထားပါက ဖုန်းထဲက AI ကိုပဲ တိုက်ရိုက်သုံးမည်',
-                    value: state.offlineModeOnly,
-                    onChanged: ctrl.setOfflineModeOnly,
                   ),
                 ],
-              ],
-            ),
-          ],
+              ),
 
-          const SizedBox(height: 18),
-
-          // Section 3: General & Storage
-          const _SectionLabel('အထွေထွေ'),
-          const SizedBox(height: 6),
-          _CardGroup(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
-                child: Row(
+              // 2. Offline Usage (Compact 3-row card — zero tech jargon!)
+              if (ai.isSupported) ...[
+                const SizedBox(height: 20),
+                const _SectionLabel('အင်တာနက်မလို သုံးရန်'),
+                const SizedBox(height: 8),
+                _CardGroup(
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            state.adFreeActive
-                                ? 'ကြော်ငြာမပါ Mode ဖွင့်ထားသည်'
-                                : 'မိနစ် ၃၀ ကြော်ငြာပိတ်ရန်',
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: SakarColors.textPrimary,
-                            ),
+                    _IconToggleRow(
+                      icon: Icons.mic_none_rounded,
+                      title: 'Offline မြန်မာ မိုက်',
+                      subtitle: status.asrAvailable
+                          ? 'အင်တာနက်မရှိလည်း မြန်မာစကား ဖမ်းနိုင်'
+                          : 'လောလောဆယ် မရသေးပါ',
+                      value: state.preferOfflineBurmeseMic &&
+                          status.asrAvailable,
+                      onChanged: status.asrAvailable
+                          ? (v) {
+                              HapticFeedback.selectionClick();
+                              ctrl.setPreferOfflineBurmeseMic(v);
+                            }
+                          : (_) {},
+                    ),
+                    const Divider(height: 1, indent: 56, endIndent: 16),
+                    _NavRow(
+                      icon: Icons.record_voice_over_outlined,
+                      title: 'မြန်မာ အသံထွက်',
+                      subtitle: voiceSubtitle,
+                      badgeText: model.downloadingVoiceId != null
+                          ? '${model.voicePercent}%'
+                          : status.hasInstalledVoice
+                              ? 'အဆင်သင့်'
+                              : 'ရွေးမယ်',
+                      badgeActive: status.hasInstalledVoice ||
+                          model.downloadingVoiceId != null,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        _openVoicesSheet();
+                      },
+                    ),
+                    const Divider(height: 1, indent: 56, endIndent: 16),
+                    _NavRow(
+                      icon: Icons.offline_bolt_outlined,
+                      title: 'Offline ဘာသာပြန်',
+                      subtitle: translatorSubtitle,
+                      badgeText: model.downloadingTranslator
+                          ? '${model.translatorPercent}%'
+                          : status.translatorReady
+                              ? 'အဆင်သင့်'
+                              : 'ဒေါင်းရန်',
+                      badgeActive: status.translatorReady ||
+                          model.downloadingTranslator,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        _openTranslatorSheet();
+                      },
+                    ),
+                  ],
+                ),
+              ],
+
+              // 3. General
+              const SizedBox(height: 20),
+              const _SectionLabel('အထွေထွေ'),
+              const SizedBox(height: 8),
+              _CardGroup(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+                    child: Row(
+                      children: [
+                        const _RowIcon(Icons.ondemand_video_rounded),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                state.adFreeActive
+                                    ? 'ကြော်ငြာပိတ်ထားပါတယ်'
+                                    : 'မိနစ် ၃၀ ကြော်ငြာပိတ်',
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: SakarColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                'ဗီဒီယို ၁ ခုကြည့်ပြီး မိနစ် ၃၀ ပိတ်မယ်',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: SakarColors.textSecondary,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 2),
-                          const Text(
-                            'ဗီဒီယို ၁ ခုကြည့်ပြီး မိနစ် ၃၀ ကြော်ငြာပိတ်ပါ',
+                        ),
+                        const SizedBox(width: 10),
+                        _TonalPillButton(
+                          label: state.adFreeActive ? 'ဖွင့်ပြီး' : 'ဖွင့်မယ်',
+                          disabled: state.adFreeActive,
+                          onTap: () async {
+                            HapticFeedback.lightImpact();
+                            final shown = await ctrl.activateRewardedAdFree();
+                            if (!shown && context.mounted) {
+                              _snack(
+                                'ကြော်ငြာ အဆင်သင့်မဖြစ်သေးပါ — ခဏနေမှ ပြန်နှိပ်ပါ',
+                              );
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1, indent: 56, endIndent: 16),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+                    child: Row(
+                      children: [
+                        const _RowIcon(Icons.cleaning_services_outlined),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Cache ရှင်းမယ်',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: SakarColors.textPrimary,
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'သိမ်းထားတဲ့ Cache တွေ ဖျက်မယ်',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: SakarColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () async {
+                            HapticFeedback.lightImpact();
+                            await ref.read(localDbProvider).clearCache();
+                            ref.read(translateApiProvider).clearMemoryCache();
+                            _snack('Cache ရှင်းပြီးပါပြီ');
+                          },
+                          child: const Text(
+                            'ရှင်းမယ်',
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
                               color: SakarColors.textSecondary,
                             ),
                           ),
-                        ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+
+              // 4. Discreet Version Footer (tap opens About & Open-Source Licenses)
+              const SizedBox(height: 18),
+              Center(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _showAboutSheet,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    child: Text(
+                      'Sakar · v1.0.0',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.2,
+                        color: SakarColors.textMuted,
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    _TonalPillButton(
-                      label: state.adFreeActive ? 'ဖွင့်ပြီး' : 'ဖွင့်မည်',
-                      disabled: state.adFreeActive,
-                      onTap: () async {
-                        final shown = await ctrl.activateRewardedAdFree();
-                        if (!shown && context.mounted) {
-                          _snack(
-                            'ကြော်ငြာ အဆင်သင့်မဖြစ်သေးပါ — ခဏနေမှ ပြန်နှိပ်ပါ။',
-                          );
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              ListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 4,
-                ),
-                title: const Text(
-                  'ဘာသာပြန် Cache ရှင်းလင်းရန်',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: SakarColors.textPrimary,
                   ),
                 ),
-                subtitle: const Text(
-                  'ဖုန်းထဲသိမ်းထားသော cache များကို ဖျက်မည်',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: SakarColors.textSecondary,
-                  ),
-                ),
-                trailing: TextButton(
-                  onPressed: () async {
-                    await ref.read(localDbProvider).clearCache();
-                    ref.read(translateApiProvider).clearMemoryCache();
-                    _snack('Cache ရှင်းလင်းပြီးပါပြီ');
-                  },
-                  child: const Text(
-                    'ရှင်းမည်',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: SakarColors.textSecondary,
-                    ),
-                  ),
-                ),
-              ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              ListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 4,
-                ),
-                title: const Text(
-                  'Open-Source Licenses & Credits',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: SakarColors.textPrimary,
-                  ),
-                ),
-                subtitle: const Text(
-                  'Nara Mini · Freococo · MBoard · Silero · ONNX',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: SakarColors.textSecondary,
-                  ),
-                ),
-                trailing: const Icon(
-                  Icons.chevron_right_rounded,
-                  color: SakarColors.textMuted,
-                ),
-                onTap: _showLicensesSheet,
               ),
             ],
-          ),
-        ],
+          );
+        },
       ),
+    );
+  }
+}
+
+class _SheetHandle extends StatelessWidget {
+  const _SheetHandle();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        width: 38,
+        height: 4,
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    );
+  }
+}
+
+class _RowIcon extends StatelessWidget {
+  final IconData icon;
+  const _RowIcon(this.icon);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        color: SakarColors.obsidianCanvas.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Icon(icon, size: 16, color: SakarColors.jadeGlow),
     );
   }
 }
@@ -639,6 +997,142 @@ class _CardGroup extends StatelessWidget {
         border: Border.all(color: SakarColors.subtleBorder, width: 0.5),
       ),
       child: Column(children: children),
+    );
+  }
+}
+
+class _IconToggleRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _IconToggleRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+      child: Row(
+        children: [
+          _RowIcon(icon),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: SakarColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: SakarColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Switch(
+            value: value,
+            activeTrackColor: SakarColors.jadeGlow.withValues(alpha: 0.45),
+            activeThumbColor: SakarColors.jadeGlow,
+            onChanged: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NavRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String badgeText;
+  final bool badgeActive;
+  final VoidCallback onTap;
+
+  const _NavRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.badgeText,
+    required this.badgeActive,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: Row(
+          children: [
+            _RowIcon(icon),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: SakarColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: SakarColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              badgeText,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: badgeActive
+                    ? SakarColors.jadeGlow
+                    : SakarColors.textMuted,
+              ),
+            ),
+            const SizedBox(width: 2),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 19,
+              color: SakarColors.textMuted,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -668,7 +1162,7 @@ class _VoiceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final gender = voice.female ? 'အမျိုးသမီးအသံ' : 'အမျိုးသားအသံ';
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+      padding: const EdgeInsets.fromLTRB(16, 11, 10, 11),
       child: Column(
         children: [
           Row(
@@ -680,9 +1174,9 @@ class _VoiceRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        voice.title,
+                        _burmeseVoiceName(voice),
                         style: const TextStyle(
-                          fontSize: 13.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: SakarColors.textPrimary,
                         ),
@@ -712,7 +1206,7 @@ class _VoiceRow extends StatelessWidget {
                 )
               else if (voice.installed) ...[
                 IconButton(
-                  tooltip: 'ရွေးချယ်ရန်',
+                  tooltip: 'ရွေးမယ်',
                   icon: Icon(
                     voice.selected
                         ? Icons.check_circle_rounded
@@ -725,7 +1219,7 @@ class _VoiceRow extends StatelessWidget {
                   onPressed: onSelect,
                 ),
                 IconButton(
-                  tooltip: 'ဖျက်ရန်',
+                  tooltip: 'ဖျက်မယ်',
                   icon: const Icon(
                     Icons.delete_outline_rounded,
                     color: SakarColors.textMuted,
@@ -735,7 +1229,7 @@ class _VoiceRow extends StatelessWidget {
                 ),
               ] else
                 _TonalPillButton(
-                  label: 'ဒေါင်းလုဒ်',
+                  label: 'ဒေါင်းမယ်',
                   disabled: anyDownloading,
                   onTap: onDownload,
                 ),
@@ -775,7 +1269,7 @@ class _MlKitPackChip extends StatelessWidget {
     return GestureDetector(
       onTap: busy ? null : onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         decoration: BoxDecoration(
           color: installed
               ? SakarColors.sakarJade.withValues(alpha: 0.25)
@@ -914,47 +1408,6 @@ class _SectionLabel extends StatelessWidget {
           color: SakarColors.textSecondary,
         ),
       ),
-    );
-  }
-}
-
-class _ToggleRow extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  const _ToggleRow({
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SwitchListTile(
-      dense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      activeTrackColor: SakarColors.jadeGlow.withValues(alpha: 0.45),
-      activeThumbColor: SakarColors.jadeGlow,
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontSize: 13.5,
-          fontWeight: FontWeight.w600,
-          color: SakarColors.textPrimary,
-        ),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: const TextStyle(
-          fontSize: 11.5,
-          color: SakarColors.textSecondary,
-        ),
-      ),
-      value: value,
-      onChanged: onChanged,
     );
   }
 }
