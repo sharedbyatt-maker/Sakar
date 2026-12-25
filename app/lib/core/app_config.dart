@@ -36,7 +36,7 @@ class AppConfig {
     }
     return Platform.isIOS
         ? 'ca-app-pub-XXXXXXXXXXXXXXXX/IOS_BANNER_ID'
-        : 'ca-app-pub-XXXXXXXXXXXXXXXX/ANDROID_BANNER_ID';
+        : 'ca-app-pub-7351657203026829/1740430686';
   }
 
   static String get interstitialAdUnitId {
@@ -47,7 +47,7 @@ class AppConfig {
     }
     return Platform.isIOS
         ? 'ca-app-pub-XXXXXXXXXXXXXXXX/IOS_INTERSTITIAL_ID'
-        : 'ca-app-pub-XXXXXXXXXXXXXXXX/ANDROID_INTERSTITIAL_ID';
+        : 'ca-app-pub-7351657203026829/1057904405';
   }
 
   static String get appOpenAdUnitId {
@@ -58,7 +58,7 @@ class AppConfig {
     }
     return Platform.isIOS
         ? 'ca-app-pub-XXXXXXXXXXXXXXXX/IOS_APP_OPEN_ID'
-        : 'ca-app-pub-XXXXXXXXXXXXXXXX/ANDROID_APP_OPEN_ID';
+        : 'ca-app-pub-7351657203026829/1876162054';
   }
 
   static String get rewardedAdUnitId {
@@ -69,6 +69,6 @@ class AppConfig {
     }
     return Platform.isIOS
         ? 'ca-app-pub-XXXXXXXXXXXXXXXX/IOS_REWARDED_ID'
-        : 'ca-app-pub-XXXXXXXXXXXXXXXX/ANDROID_REWARDED_ID';
+        : 'ca-app-pub-7351657203026829/8249998716';
   }
 }

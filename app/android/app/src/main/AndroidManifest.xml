@@ -18,10 +18,10 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
 
-        <!-- Replace with your real AdMob Android App ID before Play Store release -->
+        <!-- Production AdMob Android App ID -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3940256099942544~3347511713" />
+            android:value="ca-app-pub-7351657203026829~9539029652" />
 
         <activity
             android:name=".MainActivity"

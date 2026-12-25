@@ -88,12 +88,11 @@ jobs:
         if: env.HAS_RELEASE_KEYSTORE == 'true'
         env:
           APP_API_TOKEN: ${{ secrets.APP_API_TOKEN }}
-          USE_TEST_ADS: ${{ inputs.use_test_ads == false && 'false' || 'true' }}
         run: |
           flutter build appbundle --release \
             --dart-define=WORKER_BASE_URL=https://sakar-api.sharedbyatt.workers.dev \
             --dart-define=APP_API_TOKEN="$APP_API_TOKEN" \
-            --dart-define=USE_TEST_ADS="$USE_TEST_ADS"
+            --dart-define=USE_TEST_ADS=false
 
       - name: Upload AAB artifact
         if: env.HAS_RELEASE_KEYSTORE == 'true'
