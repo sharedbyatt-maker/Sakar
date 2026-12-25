@@ -81,7 +81,7 @@ const PRIVACY_POLICY_HTML = `<!doctype html>
     <p class="meta">Package: <code>com.sharedbyatt.sakar</code> · Developer: SharedByAtt · Effective Date: December 25, 2026</p>
 
     <div class="card">
-      <p><strong>Summary (မြန်မာ):</strong> Sakar သည် အကောင့်ဖွင့်ရန် မလိုအပ်ပါ။ မိုက်ခရိုဖုန်းနှင့် ကင်မရာကို သင်နှိပ်သုံးသည့်အချိန်မှသာ ခွင့်ပြုချက်ယူပြီး အသံနှင့် ဓာတ်ပုံများကို သိမ်းဆည်းမထားပါ။ ကြော်ငြာပြသရန် Google AdMob ကို အသုံးပြုထားပါသည်။</p>
+      <p><strong>Summary (မြန်မာ):</strong> Sakar သည် အကောင့်ဖွင့်ရန် မလိုအပ်ပါ။ မိုက်ခရိုဖုန်းနှင့် ကင်မရာကို သင်နှိပ်သုံးသည့်အချိန်မှသာ ခွင့်ပြုချက်ယူပြီး အသံနှင့် ဓာတ်ပုံများကို ဆာဗာပေါ် သိမ်းဆည်းမထားပါ။ အမည်မဖော်ပြထားသော ဘာသာပြန်စာသား cache ကို Cloudflare တွင် အများဆုံး ရက် ၉၀ (Edge/fallback cache တွင် ၇ ရက်) သာ သိမ်းဆည်းပြီး အလိုအလျောက် ဖျက်ပေးပါသည်။ ကြော်ငြာပြသရန် Google AdMob ကို အသုံးပြုထားပါသည်။ Data ဖျက်ပေးရန် သို့မဟုတ် မေးမြန်းလိုပါက <a href="mailto:bangkokboss231@gmail.com">bangkokboss231@gmail.com</a> သို့ အီးမေးလ်ပို့နိုင်ပါသည်။</p>
     </div>
 
     <h2>1. Overview</h2>
@@ -91,36 +91,53 @@ const PRIVACY_POLICY_HTML = `<!doctype html>
     <ul>
       <li>The microphone is activated strictly on demand when you tap a speak or LIVE button.</li>
       <li>When using Offline Burmese Speech Recognition, audio is processed entirely on your device and discarded immediately after transcription.</li>
-      <li>Sakar does not record, store, or sell your voice audio on its servers.</li>
+      <li>When online system speech recognition is used (e.g., Google Speech Services on Android), audio is processed according to the OS speech provider's privacy terms. Sakar does not record, store, or sell your voice audio on its servers.</li>
     </ul>
 
     <h2>3. Camera &amp; Images (CAMERA)</h2>
     <ul>
       <li>The camera or photo picker is opened only when you choose to scan text.</li>
       <li>English, Japanese, and Chinese text recognition runs on your device via Google ML Kit.</li>
-      <li>Images submitted for cloud Vision OCR (e.g., Thai or Myanmar) are sent encrypted over HTTPS, processed transiently to extract and translate text, and are not stored permanently by Sakar.</li>
+      <li>Images submitted for cloud Vision OCR (e.g., Thai or Myanmar) are sent encrypted over HTTPS to Google Gemini Vision, processed transiently to extract and translate text, and are not stored permanently by Sakar.</li>
     </ul>
 
-    <h2>4. Text Translation &amp; AI Assistance</h2>
+    <h2>4. Text Translation &amp; Third-Party Service Providers</h2>
+    <p>Sakar relies on the following third-party providers to deliver core functionality:</p>
     <ul>
-      <li>When online, text you submit for translation or explanation is sent over HTTPS through our Cloudflare Workers proxy to translation providers (Google Gemini API or Cloudflare Workers AI).</li>
-      <li>Anonymous translated text snippets may be temporarily cached to improve speed and reliability without attaching any personal identity.</li>
-      <li>If you download the optional Offline Translation Pack and enable Offline Mode in Settings, translations stay 100% on your device.</li>
+      <li><strong>Google Gemini API:</strong> Cloud text translation, AI explanations, and transient Vision OCR for Thai and Myanmar text extraction.</li>
+      <li><strong>Cloudflare (Workers, KV, Workers AI, and R2):</strong> HTTPS API proxy, rate limiting, fallback AI translation models (Workers AI), anonymous translation caching (Edge/KV), and hosting optional downloadable offline voice/translation packs (R2).</li>
+      <li><strong>Google Speech Services &amp; Google ML Kit:</strong> OS-level speech recognition when online/system mic is active, plus on-device text recognition and translation for supported languages (EN/JP/CN).</li>
+      <li><strong>Google AdMob (Google Mobile Ads SDK):</strong> Serving and measuring ads in accordance with <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google's Privacy Policy</a>.</li>
+    </ul>
+    <p>If you download the optional Offline Translation Pack and enable Offline Mode in Settings, translations stay 100% on your device.</p>
+
+    <h2>5. Data Retention</h2>
+    <ul>
+      <li><strong>Voice Audio &amp; Camera Images:</strong> Ephemeral (0 days) — processed transiently only and never stored on Sakar's servers.</li>
+      <li><strong>Anonymous Translation Text Cache:</strong> Cached without personal identity or user identifiers to improve speed and reliability — up to <strong>7 days</strong> in Cloudflare Edge/fallback cache and up to <strong>90 days</strong> in Cloudflare KV cache, after which entries automatically expire.</li>
+      <li><strong>Local Device Data:</strong> Translation history, preferences, and optional downloaded offline packs are stored solely on your device until you clear them in Settings or uninstall the app.</li>
     </ul>
 
-    <h2>5. Local On-Device Storage</h2>
+    <h2>6. Local On-Device Storage</h2>
     <p>Translation history, app preferences, and optional downloaded offline voice/translation packs are stored locally on your device. You can clear cached data anytime in Settings or remove all local data by uninstalling the app.</p>
 
-    <h2>6. Advertising (Google AdMob)</h2>
-    <p>Sakar displays ads using the Google Mobile Ads SDK (AdMob). AdMob may collect device identifiers (such as the Advertising ID), coarse location/IP information, and usage diagnostics to serve and measure ads in accordance with <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google's Privacy Policy</a>.</p>
+    <h2>7. Advertising (Google AdMob)</h2>
+    <p>Sakar displays ads using the Google Mobile Ads SDK (AdMob: Banner, Interstitial, App Open, and Rewarded ads). AdMob may collect device identifiers (such as the Advertising ID), coarse location/IP information, app interaction metrics, and diagnostics to serve and measure ads in accordance with <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google's Privacy Policy</a>.</p>
 
-    <h2>7. Children's Privacy</h2>
+    <h2>8. Data Deletion &amp; Privacy Requests</h2>
+    <p>Sakar does not require account creation and does not store personal user profiles on its servers.</p>
+    <ul>
+      <li><strong>On-device data:</strong> Clear cached translations anytime via <strong>Settings → Cache ရှင်းမည်</strong>, or uninstall Sakar to remove all local history, preferences, and downloaded offline packs.</li>
+      <li><strong>Email Data Deletion Request:</strong> If you would like to request deletion of any data or submit a privacy inquiry, email <a href="mailto:bangkokboss231@gmail.com?subject=Data%20Deletion%20Request%20-%20Sakar">bangkokboss231@gmail.com</a> with the subject <code>Data Deletion Request - Sakar</code>. We will respond and process valid requests within 7 business days.</li>
+    </ul>
+
+    <h2>9. Children's Privacy</h2>
     <p>Sakar is not directed to children under the age of 13 and does not knowingly collect personal information from children.</p>
 
-    <h2>8. Changes &amp; Contact</h2>
-    <p>We may update this Privacy Policy from time to time and will post any changes on this page. For questions or support, please contact us at:</p>
+    <h2>10. Changes &amp; Contact</h2>
+    <p>We may update this Privacy Policy from time to time and will post any changes on this page. For questions, data deletion requests, or support, please contact us at:</p>
     <ul>
-      <li>Email: <a href="mailto:sharedbyatt@gmail.com">sharedbyatt@gmail.com</a></li>
+      <li>Email: <a href="mailto:bangkokboss231@gmail.com">bangkokboss231@gmail.com</a></li>
       <li>Support: <a href="https://github.com/sharedbyatt-maker/Sakar/issues" rel="noopener noreferrer">github.com/sharedbyatt-maker/Sakar/issues</a></li>
     </ul>
   </main>
