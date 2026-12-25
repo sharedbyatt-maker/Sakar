@@ -41,6 +41,92 @@ const M2M100_MODEL = "@cf/meta/m2m100-1.2b";
 const SYSTEM_INSTRUCTION =
   "You are a fast, accurate everyday spoken conversation translator for Myanmar (my), English (en), Thai (th), Japanese (ja), and Simplified Chinese (zh). Translate naturally for spoken dialogue. Return ONLY the translated text with no quotes, markdown, notes, or explanations.";
 
+const PRIVACY_POLICY_HTML = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sakar Privacy Policy</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Myanmar", sans-serif;
+      background: #091418;
+      color: #e2e8f0;
+      line-height: 1.65;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 36px 20px 64px;
+    }
+    h1 { color: #2dd4bf; font-size: 28px; margin-bottom: 6px; }
+    h2 { color: #f8fafc; font-size: 18px; margin-top: 28px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 6px; }
+    p, li { color: #cbd5e1; font-size: 15px; }
+    .meta { color: #94a3b8; font-size: 13px; margin-bottom: 24px; }
+    .card {
+      background: #102026;
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-top: 16px;
+    }
+    a { color: #2dd4bf; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Sakar — Privacy Policy</h1>
+    <p class="meta">Package: <code>com.sharedbyatt.sakar</code> · Developer: SharedByAtt · Effective Date: December 25, 2026</p>
+
+    <div class="card">
+      <p><strong>Summary (မြန်မာ):</strong> Sakar သည် အကောင့်ဖွင့်ရန် မလိုအပ်ပါ။ မိုက်ခရိုဖုန်းနှင့် ကင်မရာကို သင်နှိပ်သုံးသည့်အချိန်မှသာ ခွင့်ပြုချက်ယူပြီး အသံနှင့် ဓာတ်ပုံများကို သိမ်းဆည်းမထားပါ။ ကြော်ငြာပြသရန် Google AdMob ကို အသုံးပြုထားပါသည်။</p>
+    </div>
+
+    <h2>1. Overview</h2>
+    <p>Sakar is a voice, text, and camera translation app supporting Myanmar, English, Thai, Japanese, and Chinese. You do not need to create an account or provide your name, phone number, or email to use Sakar.</p>
+
+    <h2>2. Microphone &amp; Speech Recognition (RECORD_AUDIO)</h2>
+    <ul>
+      <li>The microphone is activated strictly on demand when you tap a speak or LIVE button.</li>
+      <li>When using Offline Burmese Speech Recognition, audio is processed entirely on your device and discarded immediately after transcription.</li>
+      <li>Sakar does not record, store, or sell your voice audio on its servers.</li>
+    </ul>
+
+    <h2>3. Camera &amp; Images (CAMERA)</h2>
+    <ul>
+      <li>The camera or photo picker is opened only when you choose to scan text.</li>
+      <li>English, Japanese, and Chinese text recognition runs on your device via Google ML Kit.</li>
+      <li>Images submitted for cloud Vision OCR (e.g., Thai or Myanmar) are sent encrypted over HTTPS, processed transiently to extract and translate text, and are not stored permanently by Sakar.</li>
+    </ul>
+
+    <h2>4. Text Translation &amp; AI Assistance</h2>
+    <ul>
+      <li>When online, text you submit for translation or explanation is sent over HTTPS through our Cloudflare Workers proxy to translation providers (Google Gemini API or Cloudflare Workers AI).</li>
+      <li>Anonymous translated text snippets may be temporarily cached to improve speed and reliability without attaching any personal identity.</li>
+      <li>If you download the optional Offline Translation Pack and enable Offline Mode in Settings, translations stay 100% on your device.</li>
+    </ul>
+
+    <h2>5. Local On-Device Storage</h2>
+    <p>Translation history, app preferences, and optional downloaded offline voice/translation packs are stored locally on your device. You can clear cached data anytime in Settings or remove all local data by uninstalling the app.</p>
+
+    <h2>6. Advertising (Google AdMob)</h2>
+    <p>Sakar displays ads using the Google Mobile Ads SDK (AdMob). AdMob may collect device identifiers (such as the Advertising ID), coarse location/IP information, and usage diagnostics to serve and measure ads in accordance with <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google's Privacy Policy</a>.</p>
+
+    <h2>7. Children's Privacy</h2>
+    <p>Sakar is not directed to children under the age of 13 and does not knowingly collect personal information from children.</p>
+
+    <h2>8. Changes &amp; Contact</h2>
+    <p>We may update this Privacy Policy from time to time and will post any changes on this page. For questions or support, please contact us at:</p>
+    <ul>
+      <li>Email: <a href="mailto:sharedbyatt@gmail.com">sharedbyatt@gmail.com</a></li>
+      <li>Support: <a href="https://github.com/sharedbyatt-maker/Sakar/issues" rel="noopener noreferrer">github.com/sharedbyatt-maker/Sakar/issues</a></li>
+    </ul>
+  </main>
+</body>
+</html>`;
+
 // Isolate-local in-memory rate-limit & daily IP char maps (0 KV writes).
 const rateLimitMap = new Map<string, { bucket: number; count: number }>();
 const dailyIpCharMap = new Map<string, { day: string; chars: number }>();
@@ -645,6 +731,22 @@ export default {
         ok: true,
         service: "sakar-api",
         provider: primaryProvider(env),
+      });
+    }
+
+    if (
+      request.method === "GET" &&
+      (url.pathname === "/privacy" ||
+        url.pathname === "/privacy/" ||
+        url.pathname === "/privacy-policy")
+    ) {
+      return new Response(PRIVACY_POLICY_HTML, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "public, max-age=3600",
+          "X-Content-Type-Options": "nosniff",
+        },
       });
     }
 

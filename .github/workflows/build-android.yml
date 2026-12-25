@@ -7,6 +7,12 @@ on:
       - "app/**"
       - ".github/workflows/build-android.yml"
   workflow_dispatch:
+    inputs:
+      use_test_ads:
+        description: "Use Google official test AdMob IDs (set false for Play Store production)"
+        required: false
+        default: true
+        type: boolean
 
 jobs:
   build-apk:
@@ -36,9 +42,32 @@ jobs:
       - name: Prepare Offline AI assets (Freococo ASR, Nara G2P, Translator JNI)
         run: python3 android/scripts/prepare_offline_ai.py
 
+      - name: Configure Android Release Signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+            cat > android/key.properties <<EOF
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+            echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
+            echo "Release keystore configured."
+          else
+            echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
+            echo "::notice::Release keystore secrets not set yet — building debug-signed APK only (AAB skipped)."
+          fi
+
       - name: Build Android APK
         env:
           APP_API_TOKEN: ${{ secrets.APP_API_TOKEN }}
+          USE_TEST_ADS: ${{ inputs.use_test_ads == false && 'false' || 'true' }}
         run: |
           if [ -z "$APP_API_TOKEN" ]; then
             echo "::warning::APP_API_TOKEN secret is not set - translation API calls will be rejected (401)."
@@ -46,7 +75,7 @@ jobs:
           flutter build apk --release \
             --dart-define=WORKER_BASE_URL=https://sakar-api.sharedbyatt.workers.dev \
             --dart-define=APP_API_TOKEN="$APP_API_TOKEN" \
-            --dart-define=USE_TEST_ADS=true
+            --dart-define=USE_TEST_ADS="$USE_TEST_ADS"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -54,3 +83,22 @@ jobs:
           name: sakar-android-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
+
+      - name: Build Play Store AAB
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        env:
+          APP_API_TOKEN: ${{ secrets.APP_API_TOKEN }}
+          USE_TEST_ADS: ${{ inputs.use_test_ads == false && 'false' || 'true' }}
+        run: |
+          flutter build appbundle --release \
+            --dart-define=WORKER_BASE_URL=https://sakar-api.sharedbyatt.workers.dev \
+            --dart-define=APP_API_TOKEN="$APP_API_TOKEN" \
+            --dart-define=USE_TEST_ADS="$USE_TEST_ADS"
+
+      - name: Upload AAB artifact
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sakar-playstore-aab
+          path: app/build/app/outputs/bundle/release/app-release.aab
+          retention-days: 30

@@ -574,6 +574,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 SizedBox(height: 14),
                 _LicenseLine(
+                  title: 'Privacy Policy',
+                  detail: 'https://sakar-api.sharedbyatt.workers.dev/privacy',
+                ),
+                _LicenseLine(
                   title: 'MBoard Integration Architecture',
                   detail: 'MIT License · github.com/eimg/mboard',
                 ),
