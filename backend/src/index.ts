@@ -1,6 +1,6 @@
 import { checkBudget } from "./quota";
 export { MonthlyQuota } from "./quota";
-import { bounded, identify, shareable } from "./policy";
+import { bounded, identify, shareable, checkCompletion, preservesValues } from "./policy";
 import { normalizeMyanmar, warmBurmese } from "./burmese";
 
 interface AiBinding {
@@ -164,6 +164,7 @@ interface TranslateRequest {
   speakerGender?: string;
   includePronunciation?: boolean;
   spokenBurmese?: boolean;
+  live?: boolean;
   recentTurns?: Array<{ source?: string; translated?: string }>;
 }
 
@@ -279,12 +280,23 @@ function contextInstruction(context: string): string {
     case "medical":
       return "Preserve doses, units, symptoms, dates and negations exactly. Do not diagnose. Use accurate, clear medical and hospital terminology suitable for talking with doctors, nurses, and pharmacies.";
     case "worker":
-      return "Use simple language for Myanmar workers and Thai supervisors. Preserve shift times, pay rates, overtime, safety warnings, document names and negations exactly. Do not add advice.";
+      return "Use simple language for workers and supervisors in the requested languages. Preserve shift times, pay rates, overtime, safety warnings, document names and negations exactly. Do not add advice.";
     case "work":
       return "Use polite, clear, respectful workplace and business language suitable for talking with employers, colleagues, and customers.";
     default:
       return "Translate naturally for everyday spoken conversation.";
   }
+}
+
+function languageRule(to: string) {
+  const style: Record<string,string> = {
+    en: "Preserve tense, number, pronouns and modality.",
+    th: "Respect Thai politeness and distinguish questions from statements.",
+    ja: "Use consistent Japanese register, preserve implied subjects without inventing them.",
+    "zh-Hans": "Use Simplified Chinese and appropriate measure words.",
+    my: "Use natural Burmese word order and preserve negative verb endings.",
+  };
+  return "Preserve negation, speaker, intent, questions, degree of certainty, digit strings and currency symbols exactly. Never convert units. " + (style[to] ?? "");
 }
 
 function toneInstruction(tone: string, speakerGender: string, to: string): string {
@@ -341,7 +353,7 @@ async function understandWithGemini(
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: {
         temperature: 0.2,
-        maxOutputTokens: 1024,
+        maxOutputTokens: 4096,
         responseMimeType: "application/json",
       },
     }),
@@ -353,8 +365,9 @@ async function understandWithGemini(
   }
 
   const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>;
   };
+  checkCompletion(data?.candidates?.[0]);
   const raw =
     data?.candidates?.[0]?.content?.parts
       ?.map((p) => p.text ?? "")
@@ -395,11 +408,12 @@ async function translateWithGemini(
   speakerGender: string,
   includePronunciation: boolean,
   spokenBurmese: boolean,
-  recentTurns: Array<{ source?: string; translated?: string }>
+  recentTurns: Array<{ source?: string; translated?: string }>,
+  live = false
 ): Promise<{ translated: string; pronunciation?: string; detectedLang?: string }> {
   const model = (env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const ctxRule = contextInstruction(context);
+  const ctxRule = contextInstruction(context) + ' ' + languageRule(to);
   const toneRule = toneInstruction(tone, speakerGender, to);
   const burmeseStyleRule =
     to === "my" && !spokenBurmese
@@ -450,11 +464,11 @@ async function translateWithGemini(
         ],
         generationConfig: {
           temperature: 0.2,
-          maxOutputTokens: 1024,
+          maxOutputTokens: 4096,
           responseMimeType: "application/json",
         },
       }),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(live ? 3800 : 10000),
     });
 
     if (!res.ok) {
@@ -462,10 +476,11 @@ async function translateWithGemini(
     }
 
     const data = (await res.json()) as {
-      candidates?: Array<{
+      candidates?: Array<{ finishReason?: string;
         content?: { parts?: Array<{ text?: string }> };
       }>;
     };
+    checkCompletion(data?.candidates?.[0]);
     const raw =
       data?.candidates?.[0]?.content?.parts
         ?.map((p) => p.text ?? "")
@@ -508,10 +523,10 @@ async function translateWithGemini(
       ],
       generationConfig: {
         temperature: 0.2,
-        maxOutputTokens: 1024,
+        maxOutputTokens: 4096,
       },
     }),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(live ? 3800 : 8000),
   });
 
   if (!res.ok) {
@@ -519,10 +534,11 @@ async function translateWithGemini(
   }
 
   const data = (await res.json()) as {
-    candidates?: Array<{
+    candidates?: Array<{ finishReason?: string;
       content?: { parts?: Array<{ text?: string }> };
     }>;
   };
+  checkCompletion(data?.candidates?.[0]);
   const raw =
     data?.candidates?.[0]?.content?.parts
       ?.map((p) => p.text ?? "")
@@ -571,7 +587,7 @@ async function ocrAndTranslateWithGemini(
       ],
       generationConfig: {
         temperature: 0.1,
-        maxOutputTokens: 1024,
+        maxOutputTokens: 4096,
         responseMimeType: "application/json",
       },
     }),
@@ -583,10 +599,11 @@ async function ocrAndTranslateWithGemini(
   }
 
   const data = (await res.json()) as {
-    candidates?: Array<{
+    candidates?: Array<{ finishReason?: string;
       content?: { parts?: Array<{ text?: string }> };
     }>;
   };
+  checkCompletion(data?.candidates?.[0]);
   const raw =
     data?.candidates?.[0]?.content?.parts
       ?.map((p) => p.text ?? "")
@@ -612,21 +629,23 @@ async function translateWithSeaLion(
   env: Env,
   text: string,
   from: string,
-  to: string
+  to: string,
+  rules: string
 ): Promise<string> {
-  const userPrompt = `Translate from ${LANG_NAMES[from] ?? from} to ${LANG_NAMES[to] ?? to}:\n${text}`;
+  const userPrompt = `${rules}\nTranslate from ${LANG_NAMES[from] ?? from} to ${LANG_NAMES[to] ?? to}:\n${text}`;
   const result = (await env.AI.run(SEALION_MODEL, {
     messages: [
       { role: "system", content: SYSTEM_INSTRUCTION },
       { role: "user", content: userPrompt },
     ],
-    max_tokens: 512,
+    max_tokens: 1536,
     temperature: 0.2,
   })) as {
     response?: string;
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{ finish_reason?: string; message?: { content?: string } }>;
   };
 
+  if (result?.choices?.[0]?.finish_reason === "length") throw new Error("incomplete_translation");
   const raw =
     result?.response ??
     result?.choices?.[0]?.message?.content ??
@@ -652,7 +671,8 @@ async function translateWithAzure(
   env: Env,
   text: string,
   from: string,
-  to: string
+  to: string,
+  live = false
 ): Promise<string> {
   const endpoint = `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
   const headers: Record<string, string> = {
@@ -666,7 +686,7 @@ async function translateWithAzure(
     method: "POST",
     headers,
     body: JSON.stringify([{ Text: text }]),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(live ? 2200 : 8000),
   });
   if (!res.ok) throw new Error(`azure_http_${res.status}`);
   const data = (await res.json()) as Array<{
@@ -685,7 +705,8 @@ async function runTranslationChain(
   speakerGender: string,
   includePronunciation: boolean,
   spokenBurmese: boolean,
-  recentTurns: Array<{ source?: string; translated?: string }>
+  recentTurns: Array<{ source?: string; translated?: string }>,
+  live = false
 ): Promise<{
   translated: string;
   pronunciation?: string;
@@ -693,7 +714,9 @@ async function runTranslationChain(
   provider: Provider;
 }> {
   const chain: Provider[] = [];
-  if (env.AZURE_TRANSLATOR_KEY) {
+  if (env.GEMINI_API_KEY && (recentTurns.length || includePronunciation || context !== "daily" || from === "auto")) {
+    chain.push("gemini", "sealion", "m2m100");
+  } else if (env.AZURE_TRANSLATOR_KEY) {
     chain.push("azure", "sealion", "m2m100");
   } else if (env.GEMINI_API_KEY) {
     chain.push("gemini", "sealion", "m2m100");
@@ -716,9 +739,9 @@ async function runTranslationChain(
           speakerGender,
           includePronunciation,
           spokenBurmese,
-          recentTurns
+          recentTurns, live
         );
-        if (res.translated) {
+        if (preservesValues(text, res.translated)) {
           return { ...res, provider };
         }
       } else if (provider === "azure") {
@@ -726,15 +749,17 @@ async function runTranslationChain(
           env,
           text,
           source!,
-          to
+          to, live
         );
-        if (translated) return { translated, provider, detectedLang: source };
+        if (preservesValues(text, translated)) return { translated, provider, detectedLang: source };
       } else if (provider === "sealion") {
-        const translated = await bounded(translateWithSeaLion(env, text, source!, to), 3500);
-        if (translated) return { translated, provider, detectedLang: source };
+        const translated = await bounded(translateWithSeaLion(env, text, source!, to,
+          [contextInstruction(context), languageRule(to), toneInstruction(tone, speakerGender, to),
+           recentTurns.length ? "Prior turns for context only: " + JSON.stringify(recentTurns) : ""].join(" ")), live ? 1600 : 3500);
+        if (preservesValues(text, translated)) return { translated, provider, detectedLang: source };
       } else {
-        const translated = await bounded(translateWithM2M100(env, text, source!, to), 2500);
-        if (translated) return { translated, provider, detectedLang: source };
+        const translated = await bounded(translateWithM2M100(env, text, source!, to), live ? 1200 : 2500);
+        if (preservesValues(text, translated)) return { translated, provider, detectedLang: source };
       }
     } catch (err) {
       console.error(`Translation provider ${provider} failed:`);
@@ -975,8 +1000,9 @@ export default {
     const hash = await sha256Hex(
       `${from}|${to}|${context}|${tone}|${speakerGender}|${pronFlag}|${spFlag}|${cleaned}`
     );
-    const preferred = primaryProvider(env);
-    const preferredKey = `tr:v6:${preferred}:${hash}`;
+    const preferred = env.GEMINI_API_KEY && (recentTurns.length || includePronunciation || context !== "daily" || from === "auto")
+      ? "gemini" : primaryProvider(env);
+    const preferredKey = `tr:v7:${preferred}:${hash}`;
     const shared = shareable(context, recentTurns.length);
     const edgeCache = caches.default;
     const preferredEdgeReq = new Request(`https://cache.sakar.internal/${preferredKey}`);
@@ -1057,7 +1083,7 @@ export default {
         speakerGender,
         includePronunciation,
         spokenBurmese,
-        recentTurns
+        recentTurns, payload.live === true
       );
       translated = result.translated;
       pronunciation = result.pronunciation;

@@ -84,6 +84,7 @@ internal class FreococoAsr(context: Context) {
     }
 
     fun start(
+        onSpeech: () -> Unit,
         onPartial: (String) -> Unit,
         onFinal: (String) -> Unit,
         onError: (String) -> Unit,
@@ -106,6 +107,7 @@ internal class FreococoAsr(context: Context) {
         worker.execute {
             try {
                 captureAndDecode(
+                    onSpeech = { if (!cancelled) main.post { onSpeech() } },
                     onPartial = { text ->
                         if (!cancelled) main.post { onPartial(text) }
                     },
@@ -195,6 +197,7 @@ internal class FreococoAsr(context: Context) {
     }
 
     private fun captureAndDecode(
+        onSpeech: () -> Unit,
         onPartial: (String) -> Unit,
         onFinal: (String) -> Unit,
     ) {
@@ -209,6 +212,9 @@ internal class FreococoAsr(context: Context) {
             val stride = rate / TARGET_HZ
             val maxSamples = rate * MAX_SECONDS
             val pcm = ShortArray(maxSamples)
+            val pauses = mutableListOf<Int>()
+            var lastPause = 0
+            var readErrors = 0
             var count = 0
             var analyzed = 0
             var voicedSamples = 0
@@ -276,9 +282,11 @@ internal class FreococoAsr(context: Context) {
             while (!finishRequested && !cancelled && count < maxSamples) {
                 val n = mic.read(scratch, 0, minOf(scratch.size, maxSamples - count))
                 if (n <= 0) {
+                    check(++readErrors < 30) { "Audio capture interrupted" }
                     Thread.sleep(10)
                     continue
                 }
+                readErrors = 0
                 scratch.copyInto(pcm, count, 0, n)
                 count += n
 
@@ -301,16 +309,21 @@ internal class FreococoAsr(context: Context) {
                     activeRun = if (active) activeRun + frame else 0
                     val confirm = if (vadHealthy) 2 * frame else rate / 25
                     if (activeRun >= confirm) {
+                        if (voicedSamples == 0) onSpeech()
                         voicedSamples += if (activeRun == confirm) activeRun else frame
                         lastVoiceSample = analyzed
                     }
                 }
 
-                // Auto-stop after 1.8 s of trailing silence once speech was detected.
-                val hasSpeech = voicedSamples >= rate * 25 / 100
-                if (hasSpeech && analyzed - lastVoiceSample >= rate * 18 / 10) {
-                    break
+                // Keep the same AudioRecord open across decoder windows.
+                val hasSpeech = voicedSamples >= rate * 15 / 100
+                val quiet = analyzed - lastVoiceSample
+                if (hasSpeech && quiet >= rate / 5 && lastPause != lastVoiceSample) {
+                    pauses.add(lastVoiceSample + rate / 10)
+                    lastPause = lastVoiceSample
                 }
+                val endMs = if (voicedSamples < rate) 2200 else 3100
+                if (hasSpeech && quiet.toLong() * 1000 >= rate.toLong() * endMs) break
                 // Safety timeout if user stays silent for 8 s.
                 val now = SystemClock.elapsedRealtime()
                 if (!hasSpeech && now - startMs > 8_000L) {
@@ -318,7 +331,8 @@ internal class FreococoAsr(context: Context) {
                 }
                 // Emit lightweight partial preview asynchronously so mic.read() never overruns.
                 if (hasSpeech &&
-                    now - lastPreviewMs >= 1_800L &&
+                    count <= rate * 18 && quiet < rate &&
+                    now - lastPreviewMs >= (if (lastPreviewMs == startMs) 800L else 2_200L) &&
                     count >= rate * 7 / 10 &&
                     previewBusy.compareAndSet(false, true)
                 ) {
@@ -352,7 +366,21 @@ internal class FreococoAsr(context: Context) {
                 return
             }
             val finalText = synchronized(decodeLock) {
-                decodePcm(env, asrSession, vocab, pcm, count, stride)
+                val end = minOf(count, lastVoiceSample + rate / 2)
+                val output = mutableListOf<String>()
+                var offset = 0
+                while (offset < end && !cancelled) {
+                    val limit = minOf(end, offset + 18 * rate)
+                    val cut = if (limit == end) end else {
+                        pauses.lastOrNull { it in (offset + 10 * rate)..limit }
+                            ?: minOf(limit, end - rate)
+                    }
+                    val audio = pcm.copyOfRange(offset, cut)
+                    val segment = decodePcm(env, asrSession, vocab, audio, audio.size, stride)
+                    if (segment.isNotBlank()) output.add(segment.trim())
+                    offset = cut
+                }
+                output.joinToString(" ")
             }
             onFinal(finalText)
         } finally {
@@ -452,6 +480,6 @@ internal class FreococoAsr(context: Context) {
 
     companion object {
         private const val TARGET_HZ = 16000
-        private const val MAX_SECONDS = 20
+        private const val MAX_SECONDS = 90
     }
 }

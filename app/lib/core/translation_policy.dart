@@ -1,5 +1,19 @@
 import 'dart:convert';
 
+bool preservesValues(String source, String output) {
+  String digits(String text) {
+    final normalized = text.replaceAllMapped(RegExp('[၀-၉๐-๙０-９]'), (m) {
+      final n = m[0]!.codeUnitAt(0);
+      return (n - (n >= 0xff10 ? 0xff10 : n >= 0x1040 ? 0x1040 : 0xe50)).toString();
+    }).replaceAll('−', '-').replaceAllMapped(RegExp(r'(\d),(?=\d{3}(?:\D|$))'), (m) => m[1]!);
+    final parts = RegExp(r'-?\d+(?:\.\d+)?').allMatches(normalized).map((m) => m[0]!).toList()..sort();
+    return parts.join('|');
+  }
+  final numbers = digits(source);
+  return output.trim().isNotEmpty && (numbers.isEmpty || numbers == digits(output)) &&
+      [r'$', '€', '£', '฿', '¥'].every((unit) => !source.contains(unit) || output.contains(unit));
+}
+
 String? detectSource(String text) {
   final scripts = {
     'th': RegExp(r'[\u0e01-\u0e4e]'),

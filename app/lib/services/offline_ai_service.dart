@@ -83,6 +83,7 @@ class OfflineAiService {
   static const MethodChannel _method = MethodChannel('sakar/offline_ai');
   static const EventChannel _events = EventChannel('sakar/offline_ai_events');
 
+  int _asrId = 0;
   StreamSubscription<dynamic>? _asrSub;
   Stream<Map<String, dynamic>>? _broadcast;
 
@@ -150,7 +151,8 @@ class OfflineAiService {
             'speakBurmese',
             {'text': text, 'speed': speed},
           )
-          .timeout(const Duration(seconds: 25), onTimeout: () => false);
+          .timeout(Duration(seconds: (10 + text.runes.length / (4 * speed))
+              .ceil().clamp(25, 120).toInt()), onTimeout: () => false);
       return ok == true;
     } catch (_) {
       return false;
@@ -165,14 +167,20 @@ class OfflineAiService {
   }
 
   Future<bool> startBurmeseAsr({
+    void Function()? onSpeech,
     required void Function(String text, bool isFinal) onResult,
     void Function(String message)? onError,
   }) async {
     if (!isSupported) return false;
+    final id = ++_asrId;
     await _asrSub?.cancel();
+    if (id != _asrId) return false;
     _asrSub = events.listen((ev) {
+      if (id != _asrId || ev['id'] != id) return;
       final type = ev['type'];
-      if (type == 'asrPartial') {
+      if (type == 'asrSpeech') {
+        onSpeech?.call();
+      } else if (type == 'asrPartial') {
         onResult(ev['text']?.toString() ?? '', false);
       } else if (type == 'asrFinal') {
         _asrSub?.cancel();
@@ -182,17 +190,19 @@ class OfflineAiService {
         _asrSub?.cancel();
         _asrSub = null;
         onError?.call(ev['message']?.toString() ?? 'Offline ASR error');
-        onResult('', true);
+        return;
       }
     });
     try {
-      final ok = await _method.invokeMethod<bool>('startBurmeseAsr') ?? false;
+      final ok = await _method.invokeMethod<bool>('startBurmeseAsr', {'id': id}) ?? false;
+      if (id != _asrId) return false;
       if (!ok) {
         await _asrSub?.cancel();
         _asrSub = null;
       }
       return ok;
     } catch (_) {
+      if (id != _asrId) return false;
       await _asrSub?.cancel();
       _asrSub = null;
       return false;
@@ -207,6 +217,7 @@ class OfflineAiService {
   }
 
   Future<void> cancelBurmeseAsr() async {
+    _asrId++;
     await _asrSub?.cancel();
     _asrSub = null;
     if (!isSupported) return;

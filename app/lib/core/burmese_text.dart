@@ -1,7 +1,7 @@
 /// Burmese text normalization, spoken-style polish, and ASR repetition guard
 /// ported from kowinhtike/myanmar-live-translator (MIT).
 class BurmeseText {
-  static final RegExp _writtenEndingRe = RegExp(r'(?:ပါ)?သည်(\s*။|\s*$)');
+  static final RegExp _writtenEndingRe = RegExp(r'(ပါ|ဖြစ်|ရှိ|လို|သွား|လာ|စား|သောက်|ရွာ|ရ|လုပ်|ပေး|နေ|ပြော)သည်(\s*။|\s*$)');
   static final RegExp _repeatUnitRe = RegExp(r'([\s\S]{2,40}?)(?:\s*\1){2,}');
   static final RegExp _wsRe = RegExp(r'[ \t]+');
 
@@ -20,7 +20,7 @@ class BurmeseText {
     if (text.isEmpty) return text;
     return text.replaceAllMapped(
       _writtenEndingRe,
-      (m) => 'ပါတယ်${m.group(1) ?? ''}',
+      (m) => "${m.group(1) == 'ပါ' ? '' : m.group(1)}ပါတယ်${m.group(2) ?? ''}",
     );
   }
 

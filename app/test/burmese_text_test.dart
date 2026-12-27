@@ -3,6 +3,11 @@ import 'package:sakar/core/burmese_text.dart';
 
 void main() {
   group('BurmeseText', () {
+    test('spoken endings never rewrite common nouns', () {
+      for (final text in ['ခရီးသည်။', 'ကုန်သည်', 'ဧည့်သည်', 'ဝယ်သူသည် ခရီးသည်။']) {
+        expect(BurmeseText.warmBurmese(text), text);
+      }
+    });
     test('warmBurmese softens sentence-final written endings cleanly', () {
       expect(
         BurmeseText.warmBurmese('နေကောင်းပါသည်။'),

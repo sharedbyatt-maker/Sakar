@@ -729,10 +729,8 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                             color: SakarColors.textSecondary,
                           ),
                           onPressed: () {
-                            ref.read(voiceServiceProvider).speak(
-                                  text: _translatedText,
-                                  language: _targetLang,
-                                );
+                            ref.read(translatorControllerProvider.notifier)
+                                .speakPhrase(_translatedText, _targetLang);
                           },
                         ),
                     ],

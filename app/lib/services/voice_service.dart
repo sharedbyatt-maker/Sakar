@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:async';
+import 'package:flutter/services.dart';
+import '../core/live_turn.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../core/languages.dart';
@@ -19,6 +22,12 @@ class VoiceService {
   bool _hasOfflineBurmeseVoice = false;
   bool _hasOfflineBurmeseAsr = false;
   bool _offlineAsrListening = false;
+  static const _local = MethodChannel('sakar/device_voice');
+  bool _localListening = false;
+  bool _localSpeaking = false;
+  DateTime? _localUntil;
+  bool get _preferLocal => Platform.isAndroid &&
+      (_localUntil?.isAfter(DateTime.now()) ?? false);
   int _speechEpoch = 0;
   int _listenEpoch = 0;
   bool offlineOnly = false;
@@ -26,7 +35,7 @@ class VoiceService {
 
   VoiceService([this._offlineAi]);
 
-  bool get isListening => _stt.isListening || _offlineAsrListening;
+  bool get isListening => _localListening || _stt.isListening || _offlineAsrListening;
   bool get burmeseTtsAvailable =>
       _burmeseTtsAvailable || _hasOfflineBurmeseVoice;
   bool get offlineBurmeseVoiceReady => _hasOfflineBurmeseVoice;
@@ -41,7 +50,7 @@ class VoiceService {
     return status;
   }
 
-  Future<bool> ensureReady() async {
+  Future<void> _prepareTts() async {
     if (!_ttsReady) {
       if (Platform.isIOS) {
         await _tts.setSharedInstance(true);
@@ -67,8 +76,9 @@ class VoiceService {
       _ttsReady = true;
     }
 
-    await refreshOfflineCapabilities();
+  }
 
+  Future<bool> ensureReady() async {
     if (!_sttReady) {
       try {
         _sttReady = await _stt.initialize(
@@ -85,7 +95,7 @@ class VoiceService {
     required AppLanguage language,
     required void Function(String text, bool isFinal) onResult,
     void Function(String status)? onStatus,
-    void Function()? onFailure,
+    void Function(String)? onFailure,
     Duration pauseFor = const Duration(seconds: 2),
   }) async {
     try {
@@ -104,40 +114,85 @@ class VoiceService {
         if (_hasOfflineBurmeseAsr) {
           _offlineAsrListening = true;
           final started = await ai.startBurmeseAsr(
+            onSpeech: () {
+              if (epoch == _listenEpoch) onStatus?.call('speech');
+            },
             onResult: (words, isFinal) {
+              if (epoch != _listenEpoch) return;
               if (isFinal) _offlineAsrListening = false;
               onResult(words, isFinal);
             },
-            onError: (_) {
-              onFailure?.call();
+            onError: (message) {
+              if (epoch != _listenEpoch) return;
               _offlineAsrListening = false;
+              onFailure?.call(message.contains('ခွင့်') ? 'permission' : 'recognition');
             },
           );
+          if (epoch != _listenEpoch) return false;
           if (started) return true;
           _offlineAsrListening = false;
         }
       }
 
-      if (offlineOnly) return false;
+      if (offlineOnly || _preferLocal) {
+        if (!Platform.isAndroid) return false;
+        _localListening = true;
+        _local.setMethodCallHandler((call) async {
+          if (!_localListening || epoch != _listenEpoch || call.arguments['id'] != epoch) return;
+          final value = call.arguments['value'] as String;
+          if (call.method == 'error') {
+            _localListening = false;
+            _localUntil = null;
+            onFailure?.call(!offlineOnly && value == 'language_unavailable' ? 'recognition' : value);
+          } else if (call.method == 'speech') {
+            onStatus?.call('speech');
+          } else {
+            final done = call.method == 'final';
+            if (done) _localListening = false;
+            onResult(value, done);
+          }
+        });
+        try {
+          final ok = await _local.invokeMethod<bool>('listen',
+              {'locale': language.ttsLocale, 'id': epoch});
+          if (epoch != _listenEpoch) return false;
+          if (ok == true) return true;
+        } on PlatformException catch (e) {
+          if (epoch != _listenEpoch) return false;
+          if (e.code == 'permission') {
+            _localListening = false;
+            onFailure?.call('permission');
+            return false;
+          }
+        }
+        _localListening = false;
+        _localUntil = null;
+        if (offlineOnly) return false;
+      }
       final ready = await ensureReady();
       if (!ready || offlineOnly || epoch != _listenEpoch) return false;
 
-      if (onStatus != null) {
-        _stt.statusListener = onStatus;
-      }
-
-      _stt.errorListener = (_) => onFailure?.call();
+      _stt.statusListener = (status) {
+        if (epoch == _listenEpoch) onStatus?.call(status);
+      };
+      _stt.errorListener = (error) {
+        if (epoch != _listenEpoch) return;
+        if (error.errorMsg.contains('network')) {
+          _localUntil = DateTime.now().add(const Duration(seconds: 30));
+        }
+        onFailure?.call(error.errorMsg);
+      };
       await _stt.listen(
-        localeId: language.asrLocale,
         listenOptions: SpeechListenOptions(
+          localeId: language.asrLocale,
+          listenFor: const Duration(seconds: 90),
+          pauseFor: pauseFor,
           partialResults: true,
           cancelOnError: true,
           listenMode: ListenMode.dictation,
         ),
-        listenFor: const Duration(seconds: 30),
-        pauseFor: pauseFor,
         onResult: (result) {
-          onResult(result.recognizedWords, result.finalResult);
+          if (epoch == _listenEpoch) onResult(result.recognizedWords, result.finalResult);
         },
       );
       return true;
@@ -148,12 +203,24 @@ class VoiceService {
 
   Future<void> stopListening() async {
     _listenEpoch++;
+    if (_localListening) {
+      _localListening = false;
+      try {
+        await _local.invokeMethod<void>('cancel');
+      } on PlatformException {
+        // Activity teardown may have already destroyed this recognizer.
+      }
+    }
     if (_offlineAsrListening) {
       _offlineAsrListening = false;
-      await _offlineAi?.stopBurmeseAsr();
+      await _offlineAi?.cancelBurmeseAsr();
     }
     if (_stt.isListening) {
-      await _stt.stop();
+      try {
+        await _stt.cancel();
+      } on PlatformException {
+        _sttReady = false;
+      }
     }
   }
 
@@ -162,6 +229,7 @@ class VoiceService {
     required AppLanguage language,
     double speed = 1.0,
     bool allowBurmeseIfAvailable = false,
+    bool preferDevice = false,
   }) async {
     final epoch = ++_speechEpoch;
     final trimmed = text.trim();
@@ -179,18 +247,49 @@ class VoiceService {
           await ai.cancelBurmeseAsr();
         }
         if (_stt.isListening) await _stt.stop();
-        await _tts.stop();
+        if (_ttsReady) await _tts.stop();
         if (epoch != _speechEpoch) return;
-        await ai.speakBurmese(trimmed, speed: speed);
-        return;
+        var played = 0;
+        for (final part in LiveTurn.speechChunks(trimmed)) {
+          if (epoch != _speechEpoch) return;
+          if (!await ai.speakBurmese(part, speed: speed)) {
+            if (epoch != _speechEpoch) return;
+            await ai.stopBurmeseSpeech();
+            if (offlineOnly || played > 0) throw StateError('voice unavailable');
+            break;
+          }
+          played++;
+        }
+        if (played > 0) return;
       }
     }
 
-    if (offlineOnly) return;
-    await ensureReady();
+    if (epoch != _speechEpoch) return;
+    if (offlineOnly || (Platform.isAndroid && (preferDevice || _preferLocal))) {
+      if (!Platform.isAndroid) throw StateError('offline voice unavailable');
+      _localSpeaking = true;
+      try {
+        for (final part in LiveTurn.speechChunks(trimmed)) {
+          if (epoch != _speechEpoch) return;
+          final seconds = (8 + part.runes.length / (4 * speed)).ceil().clamp(12, 120);
+          final ok = await _local.invokeMethod<bool>('speak', {
+            'locale': language.ttsLocale, 'text': part, 'speed': speed,
+          }).timeout(Duration(seconds: seconds.toInt()));
+          if (ok != true) throw StateError('local voice unavailable');
+        }
+      } on TimeoutException {
+        if (epoch == _speechEpoch) await _local.invokeMethod<void>('stop');
+        rethrow;
+      } finally {
+        if (epoch == _speechEpoch) _localSpeaking = false;
+      }
+      return;
+    }
+    await _prepareTts();
+    if (epoch != _speechEpoch || offlineOnly) return;
 
     if (!language.supportsNativeTts) {
-      if (!allowBurmeseIfAvailable || !_burmeseTtsAvailable) return;
+      if (!allowBurmeseIfAvailable || !_burmeseTtsAvailable) throw StateError('voice unavailable');
     }
 
     if (_stt.isListening) {
@@ -202,14 +301,32 @@ class VoiceService {
     await _tts.setLanguage(language.ttsLocale);
     await _tts.setSpeechRate(mappedRate);
     if (epoch != _speechEpoch || offlineOnly) return;
-    await _tts
-        .speak(trimmed)
-        .timeout(const Duration(seconds: 12), onTimeout: () => null);
+    for (final part in LiveTurn.speechChunks(trimmed)) {
+      if (epoch != _speechEpoch || offlineOnly) return;
+      final seconds = (8 + part.runes.length / (4 * speed)).ceil().clamp(12, 120);
+      try {
+        final ok = await _tts.speak(part).timeout(Duration(seconds: seconds.toInt()));
+        if (epoch == _speechEpoch && ok == 0) throw StateError('speech interrupted');
+      } on TimeoutException {
+        if (epoch == _speechEpoch) await _tts.stop();
+        rethrow;
+      }
+    }
   }
 
   Future<void> stopSpeaking() async {
     _speechEpoch++;
+    if (_localSpeaking) {
+      _localSpeaking = false;
+      await _local.invokeMethod<void>('stop');
+    }
     await _offlineAi?.stopBurmeseSpeech();
-    await _tts.stop();
+    if (_ttsReady) {
+      try {
+        await _tts.stop();
+      } on PlatformException {
+        _ttsReady = false;
+      }
+    }
   }
 }

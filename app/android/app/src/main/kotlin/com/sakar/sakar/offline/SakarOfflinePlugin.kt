@@ -26,6 +26,7 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
     private val translator = OfflineTranslator(activity.applicationContext)
 
     private var eventSink: EventChannel.EventSink? = null
+    private var asrId = 0
     private var pendingAsrStartResult: MethodChannel.Result? = null
 
     fun attach(engine: FlutterEngine) {
@@ -48,35 +49,37 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
 
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
         if (requestCode != REQ_MIC_PERMISSION) return false
-        val pending = pendingAsrStartResult
+        val pending = pendingAsrStartResult ?: return true
         pendingAsrStartResult = null
         val granted = grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            beginAsr()
-            pending?.success(true)
+            beginAsr(asrId)
+            pending.success(true)
         } else {
             emit(
                 mapOf(
+                    "id" to asrId,
                     "type" to "asrError",
                     "message" to "မိုက်ခရိုဖုန်း အသုံးပြုခွင့် ပေးပါ။",
                 ),
             )
-            pending?.success(false)
+            pending.success(false)
         }
         return true
     }
 
-    private fun beginAsr() {
+    private fun beginAsr(id: Int) {
         asr.start(
+            onSpeech = { emit(mapOf("id" to id, "type" to "asrSpeech")) },
             onPartial = { text ->
-                emit(mapOf("type" to "asrPartial", "text" to text))
+                emit(mapOf("id" to id, "type" to "asrPartial", "text" to text))
             },
             onFinal = { text ->
-                emit(mapOf("type" to "asrFinal", "text" to text))
+                emit(mapOf("id" to id, "type" to "asrFinal", "text" to text))
             },
             onError = { message ->
-                emit(mapOf("type" to "asrError", "message" to message))
+                emit(mapOf("id" to id, "type" to "asrError", "message" to message))
             },
         )
     }
@@ -160,12 +163,13 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
             }
 
             "startBurmeseAsr" -> {
+                asrId = call.argument<Int>("id") ?: 0
                 if (!asr.isAvailable()) {
                     result.success(false)
                     return
                 }
                 if (asr.hasMicPermission()) {
-                    beginAsr()
+                    beginAsr(asrId)
                     result.success(true)
                 } else {
                     pendingAsrStartResult = result
@@ -182,6 +186,8 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
             }
 
             "cancelBurmeseAsr" -> {
+                pendingAsrStartResult?.success(false)
+                pendingAsrStartResult = null
                 asr.cancel()
                 result.success(true)
             }
@@ -219,7 +225,7 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
             }
 
             "deleteTranslator" -> {
-                result.success(translator.deleteBaseModel())
+                translator.deleteBaseModel { ok -> result.success(ok) }
             }
 
             "downloadMlKitPack" -> {
@@ -253,10 +259,12 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
         }
     }
 
+    fun trim() = translator.trim()
+
     fun dispose() {
         nara.close()
         asr.close()
-        translator.cancelDownload()
+        translator.close()
     }
 
     companion object {

@@ -1,3 +1,5 @@
+import { warmBurmese } from '../src/burmese.ts';
+import { preservesValues, checkCompletion } from '../src/policy.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reserve, MonthlyQuota } from '../src/quota.ts';
@@ -30,4 +32,14 @@ test('budget rejects invalid costs and survives object recreation', async () => 
   assert.equal(await spend('translate',1),429);
   assert.equal(await spend('ocr',1),204);
   assert.equal(await spend('ocr',1),429);
+});
+
+
+test('preserve Burmese nouns, amounts, currencies and completion status', () => {
+  for (const noun of ['ခရီးသည်။','ကုန်သည်','ဧည့်သည်']) assert.equal(warmBurmese(noun),noun);
+  assert.equal(warmBurmese('သူလာသည်။'),'သူလာပါတယ်။');
+  assert.ok(preservesValues('၁၅,၀၀၀ ฿', '฿15000'));
+  assert.ok(!preservesValues('฿15,000', '฿1500'));
+  assert.ok(!preservesValues('฿15,000', '$15000'));
+  assert.throws(() => checkCompletion({finishReason:'MAX_TOKENS'}));
 });

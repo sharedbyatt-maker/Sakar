@@ -35,11 +35,11 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - run: python3 -m unittest discover -s android/scripts -p 'test_signing.py'
       - run: flutter test
-      - run: python3 tool/benchmark.py > "$RUNNER_TEMP/my-th.csv"
+      - run: python3 tool/benchmark.py --live > "$RUNNER_TEMP/live-review.csv"
       - uses: actions/upload-artifact@v4
         with:
-          name: my-th-review
-          path: ${{ runner.temp }}/my-th.csv
+          name: live-review
+          path: ${{ runner.temp }}/live-review.csv
 
   android-smoke:
     if: github.event_name == 'pull_request'
