@@ -114,6 +114,58 @@ void main() {
     expect(requests, 3);
   });
 
+  test('each locale extends the continuation pause without confusing a Japanese greeting', () {
+    for (final entry in start.entries) {
+      final normal = LiveTurn.pauseFor(entry.key);
+      expect(LiveTurn.pauseFor(entry.key, continuing: true), greaterThan(normal));
+      expect(LiveTurn.incomplete(entry.value, entry.key), isTrue);
+    }
+    expect(LiveTurn.incomplete('こんにちは', 'ja'), isFalse);
+    expect(LiveTurn.incomplete('I need to', 'en'), isTrue);
+    expect(LiveTurn.incomplete('I need to', 'th'), isFalse);
+    expect(LiveTurn.micError('unsupported_android', 'Thai', true), contains('Android 12'));
+    expect(LiveTurn.micError('unsupported_engine', 'Thai', true), isNot(contains('Android 12')));
+  });
+
+  test('a changed amount in either offline stage is unsafe even when the final matches', () {
+    expect(validOfflineRoute('၅၀၀ ဘတ်', '500 baht', '500 บาท'), isTrue);
+    expect(validOfflineRoute('၅၀၀ ဘတ်', '50 baht', '500 บาท'), isFalse);
+    expect(validOfflineRoute('၅၀၀ ဘတ်', '500 baht', '500円'), isFalse);
+    expect(validOfflineRoute('၅၀၀ ဘတ်', null, '500 baht'), isTrue);
+  });
+
+  testWidgets('lost final retains preview and a new utterance cancels continuation expiry', (tester) async {
+    SharedPreferences.setMockInitialValues({'foreign_lang':'en'});
+    final db = _Db();
+    final voice = _Voice();
+    final api = TranslateApi(db, MockClient((_) async => http.Response('{"translated":"OK"}', 200)));
+    final ctrl = TranslatorController(api: api, db: db, voice: voice, ads: AdService());
+    late TranslatorState current;
+    ctrl.addListener((s) => current = s);
+    await ctrl.ready;
+    await ctrl.toggleLiveMode();
+    voice.result('ဆိုင်ကို', false);
+    voice.status('done');
+    await tester.pump(const Duration(milliseconds: 1300));
+    expect(ctrl.phase, TurnPhase.continuing);
+    final oldFinal = voice.result;
+    voice.status('speech');
+    await tester.pump(const Duration(seconds: 5));
+    expect(voice.spoken, 0);
+    voice.result('သွားမယ်။', true);
+    await tester.pump();
+    expect(current.liveTranscript.single.sourceText, 'ဆိုင်ကို သွားမယ်။');
+    await tester.pump(const Duration(milliseconds: 350));
+    oldFinal('stale', true);
+    expect(voice.mic, 'en');
+    voice.fail('permission');
+    await tester.pump();
+    expect(current.liveModeActive, isFalse);
+    expect(ctrl.phase, TurnPhase.paused);
+    expect(voice.spoken, 1);
+    ctrl.dispose();
+  });
+
   for (final lang in AppLanguages.foreignLanguages) {
     for (final offline in [true, false]) {
       testWidgets('${lang.apiCode} offline=$offline 100 alternating turns in 30 simulated minutes', (tester) async {

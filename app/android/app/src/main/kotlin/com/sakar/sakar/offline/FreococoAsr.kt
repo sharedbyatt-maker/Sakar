@@ -84,6 +84,7 @@ internal class FreococoAsr(context: Context) {
     }
 
     fun start(
+        pauseMs: Int,
         onSpeech: () -> Unit,
         onPartial: (String) -> Unit,
         onFinal: (String) -> Unit,
@@ -107,6 +108,7 @@ internal class FreococoAsr(context: Context) {
         worker.execute {
             try {
                 captureAndDecode(
+                    pauseMs = pauseMs,
                     onSpeech = { if (!cancelled) main.post { onSpeech() } },
                     onPartial = { text ->
                         if (!cancelled) main.post { onPartial(text) }
@@ -197,6 +199,7 @@ internal class FreococoAsr(context: Context) {
     }
 
     private fun captureAndDecode(
+        pauseMs: Int,
         onSpeech: () -> Unit,
         onPartial: (String) -> Unit,
         onFinal: (String) -> Unit,
@@ -322,7 +325,7 @@ internal class FreococoAsr(context: Context) {
                     pauses.add(lastVoiceSample + rate / 10)
                     lastPause = lastVoiceSample
                 }
-                val endMs = if (voicedSamples < rate) 2200 else 3100
+                val endMs = if (voicedSamples < rate) pauseMs - 500 else pauseMs
                 if (hasSpeech && quiet.toLong() * 1000 >= rate.toLong() * endMs) break
                 // Safety timeout if user stays silent for 8 s.
                 val now = SystemClock.elapsedRealtime()

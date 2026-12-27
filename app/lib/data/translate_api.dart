@@ -400,7 +400,12 @@ class TranslateApi {
       }
     }
 
-    var out = await ai.translateOffline(text: cleaned, from: src, to: to);
+    String? out;
+    try {
+      out = await ai.translateOffline(text: cleaned, from: src, to: to);
+    } on OfflineValueMismatch {
+      throw const TranslateException('အော့ဖ်လိုင်း ဘာသာပြန်ရာတွင် ဂဏန်း သို့မဟုတ် ယူနစ် မကိုက်ညီပါ။ မူရင်းကို ပြန်စစ်ပါ။');
+    }
     if (out == null || out.trim().isEmpty) return null;
     if (to == 'my') {
       out = BurmeseText.normalizeMyanmar(out);

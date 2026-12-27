@@ -434,6 +434,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     phase = prefix.isEmpty ? TurnPhase.listening : TurnPhase.continuing;
     state = state.copyWith(activeMic: target, clearError: true, isTranslating: false);
     var ended = false;
+    final pause = LiveTurn.pauseFor(lang.apiCode, continuing: prefix.isNotEmpty);
     var partial = '';
     var hearing = false;
     var awaitingFinal = false;
@@ -456,10 +457,11 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       final piece = words.trim().isEmpty && silence ? partial : words.trim();
       final combined = LiveTurn.join(prefix, piece, lang.apiCode);
       if (piece.isNotEmpty) {
-        final boundary = elapsed.elapsed.inSeconds >= 27 ||
+        final boundary = words.trim().isEmpty || elapsed.elapsed.inSeconds >= 27 ||
             (elapsed.elapsedMilliseconds < 1200 && partial.isNotEmpty);
         if (live && segments < 5 && !LiveTurn.terminal(combined) &&
-            (boundary || LiveTurn.incomplete(combined))) {
+            (boundary || LiveTurn.incomplete(combined, lang.apiCode))) {
+          state = my ? state.copyWith(myanmarText: combined) : state.copyWith(foreignText: combined);
           unawaited(_startListeningTurn(target, prefix: combined, segments: segments + 1));
         } else {
           commit(combined);
@@ -471,7 +473,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         return;
       }
       final permanent = error != null && (error.contains('permission') ||
-          error.contains('language_unavailable') || error.contains('unsupported'));
+          error.contains('language_unavailable') || error.contains('language_not_supported') ||
+          error.contains('unsupported'));
       if (live && !permanent && failures < (silence ? 5 : 3)) {
         phase = TurnPhase.recovering;
         _micTimer = Timer(Duration(milliseconds: 300 * (failures + 1)), () {
@@ -484,11 +487,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       }
       unawaited(stopLiveMode());
       phase = TurnPhase.paused;
-      state = state.copyWith(errorMessage: error?.contains('permission') == true
-          ? 'မိုက်ခရိုဖုန်း အသုံးပြုခွင့် ပေးပါ။'
-          : voice.offlineOnly
-              ? '${lang.burmeseName} အော့ဖ်လိုင်း အသံဖမ်းစနစ် မရပါ။ ဖုန်းထဲက အသံဖမ်းဘာသာစကားကို စစ်ပါ။'
-              : 'အသံသေချာမကြားရပါ။ မိုက်ကို ပြန်နှိပ်ပါ။');
+      state = state.copyWith(errorMessage: LiveTurn.micError(error, lang.burmeseName, voice.offlineOnly));
     }
 
     void watchdog(Duration delay) {
@@ -499,7 +498,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     watchdog(const Duration(seconds: 100));
     final started = await voice.startListening(
       language: lang,
-      pauseFor: const Duration(milliseconds: 2700),
+      pauseFor: pause,
       onFailure: (cause) => finish('', error: cause),
       onStatus: (status) {
         if (!_current(id) || ended) return;
@@ -531,7 +530,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     if (!started) {
       finish('', error: voice.offlineOnly ? 'unsupported' : 'start_failed');
     } else if (prefix.isNotEmpty && !hearing && !awaitingFinal) {
-      watchdog(const Duration(milliseconds: 2300));
+      watchdog(pause);
     }
   }
 

@@ -1,7 +1,16 @@
 import 'dart:async';
+import '../core/translation_policy.dart';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+class OfflineValueMismatch implements Exception {
+  const OfflineValueMismatch();
+}
+
+bool validOfflineRoute(String source, String? pivot, String result) =>
+    preservesValues(source, result) && (pivot == null ||
+        (preservesValues(source, pivot) && preservesValues(pivot, result)));
 
 class OfflineVoiceInfo {
   final String id;
@@ -167,6 +176,7 @@ class OfflineAiService {
   }
 
   Future<bool> startBurmeseAsr({
+    Duration pauseFor = const Duration(milliseconds: 3100),
     void Function()? onSpeech,
     required void Function(String text, bool isFinal) onResult,
     void Function(String message)? onError,
@@ -194,7 +204,7 @@ class OfflineAiService {
       }
     });
     try {
-      final ok = await _method.invokeMethod<bool>('startBurmeseAsr', {'id': id}) ?? false;
+      final ok = await _method.invokeMethod<bool>('startBurmeseAsr', {'id': id, 'pauseMs': pauseFor.inMilliseconds}) ?? false;
       if (id != _asrId) return false;
       if (!ok) {
         await _asrSub?.cancel();
@@ -289,9 +299,14 @@ class OfflineAiService {
       );
       if (res != null && res['ok'] == true) {
         final translated = res['text']?.toString().trim() ?? '';
-        return translated.isEmpty ? null : translated;
+        if (translated.isEmpty) return null;
+        final pivot = res['pivot'] as String?;
+        if (!validOfflineRoute(text, pivot, translated)) throw const OfflineValueMismatch();
+        return translated;
       }
       return null;
+    } on OfflineValueMismatch {
+      rethrow;
     } catch (_) {
       return null;
     }

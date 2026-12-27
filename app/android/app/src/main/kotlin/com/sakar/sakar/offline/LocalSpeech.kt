@@ -58,8 +58,12 @@ class LocalSpeech(private val activity: Activity, messenger: BinaryMessenger) {
 
     private fun listen(call: MethodCall, result: MethodChannel.Result) {
         cancel()
-        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)) {
-            result.success(false)
+        if (Build.VERSION.SDK_INT < 31) {
+            result.error("unsupported_android", "Android 12 required", null)
+            return
+        }
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)) {
+            result.error("unsupported_engine", "No local recognizer", null)
             return
         }
         if (activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != 0) {
@@ -89,7 +93,8 @@ class LocalSpeech(private val activity: Activity, messenger: BinaryMessenger) {
                 override fun onError(error: Int) = emit("error", when (error) {
                     6, 7 -> "no_match"
                     9 -> "permission"
-                    12, 13 -> "language_unavailable"
+                    12 -> "language_not_supported"
+                    13 -> "language_unavailable"
                     else -> "recognition"
                 })
             })
@@ -98,7 +103,8 @@ class LocalSpeech(private val activity: Activity, messenger: BinaryMessenger) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, call.argument<String>("locale"))
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2700L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    call.argument<Int>("pauseMs")?.toLong()?.coerceIn(2000L, 4000L) ?: 2700L)
             })
         }.isSuccess
         if (!started) cancel()

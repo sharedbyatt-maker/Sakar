@@ -114,6 +114,7 @@ class VoiceService {
         if (_hasOfflineBurmeseAsr) {
           _offlineAsrListening = true;
           final started = await ai.startBurmeseAsr(
+            pauseFor: pauseFor,
             onSpeech: () {
               if (epoch == _listenEpoch) onStatus?.call('speech');
             },
@@ -143,7 +144,7 @@ class VoiceService {
           if (call.method == 'error') {
             _localListening = false;
             _localUntil = null;
-            onFailure?.call(!offlineOnly && value == 'language_unavailable' ? 'recognition' : value);
+            onFailure?.call(!offlineOnly && value.startsWith('language_') ? 'recognition' : value);
           } else if (call.method == 'speech') {
             onStatus?.call('speech');
           } else {
@@ -154,14 +155,14 @@ class VoiceService {
         });
         try {
           final ok = await _local.invokeMethod<bool>('listen',
-              {'locale': language.ttsLocale, 'id': epoch});
+              {'locale': language.ttsLocale, 'id': epoch, 'pauseMs': pauseFor.inMilliseconds});
           if (epoch != _listenEpoch) return false;
           if (ok == true) return true;
         } on PlatformException catch (e) {
           if (epoch != _listenEpoch) return false;
-          if (e.code == 'permission') {
+          if (e.code == 'permission' || (offlineOnly && e.code.startsWith('unsupported'))) {
             _localListening = false;
-            onFailure?.call('permission');
+            onFailure?.call(e.code);
             return false;
           }
         }
