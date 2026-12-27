@@ -219,7 +219,7 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
             }
 
             "deleteTranslator" -> {
-                result.success(translator.deleteBaseModel())
+                translator.deleteBaseModel { ok -> result.success(ok) }
             }
 
             "downloadMlKitPack" -> {
@@ -253,10 +253,12 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
         }
     }
 
+    fun trim() = translator.trim()
+
     fun dispose() {
         nara.close()
         asr.close()
-        translator.cancelDownload()
+        translator.close()
     }
 
     companion object {

@@ -7,12 +7,12 @@ class LiveTurn {
     r'ပြီးတော့|လို့|နဲ့|ကို|ရင်|ဆိုရင်|ကတော့|တော့|'
     r'เพราะว่า|อยากจะ|แล้วก็|แต่|หรือ|ถ้า|'
     r'けれども|ですが|それから|ので|は|を|'
-    r'因为|但是|如果|然后|我想要|[,…、，]),
+    r'因为|但是|如果|然后|我想要|[,…、，])$',
     caseSensitive: false,
   );
 
   static bool incomplete(String text) => _unfinished.hasMatch(text.trim());
-  static bool terminal(String text) => RegExp(r'[။。!?！？.]).hasMatch(text.trim());
+  static bool terminal(String text) => RegExp(r'[။。!?！？.]$').hasMatch(text.trim());
 
   static String join(String first, String next, String language) {
     final a = first.trim();

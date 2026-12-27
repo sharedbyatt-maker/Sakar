@@ -24,7 +24,7 @@ import kotlin.coroutines.resumeWithException
  * Offline 5-language translation engine:
  * - Direct MY <-> EN via MyanmarTranslator-210M-Pro (Apache 2.0, JNI `libmbtranslate.so`).
  * - MY <-> TH / JA / ZH-Hans via English pivot + Google ML Kit On-Device Translate.
- * Releases native decoder handle immediately after each request to save RAM.
+ * Owns native resources on a single worker and evicts them after inactivity.
  */
 internal class OfflineTranslator(context: Context) {
     private val app = context.applicationContext
@@ -39,6 +39,27 @@ internal class OfflineTranslator(context: Context) {
     @Volatile
     private var activeDownload: ModelPack.Work? = null
 
+    private var decoder: Decoder? = null
+    private val clients = linkedMapOf<Pair<String,String>, com.google.mlkit.nl.translate.Translator>()
+    private val idle = Runnable { trim() }
+    private fun release() {
+        decoder?.close()
+        decoder = null
+        clients.values.forEach { it.close() }
+        clients.clear()
+    }
+
+    fun trim() {
+        if (!worker.isShutdown) worker.execute { release() }
+    }
+
+    fun close() {
+        main.removeCallbacks(idle)
+        cancelDownload()
+        trim()
+        worker.shutdown()
+    }
+
     fun isReady(): Boolean = pack.present()
     fun downloadSizeBytes(): Long = pack.downloadSize
 
@@ -46,10 +67,13 @@ internal class OfflineTranslator(context: Context) {
         activeDownload?.cancelled = true
     }
 
-    fun deleteBaseModel(): Boolean {
+    fun deleteBaseModel(done: (Boolean) -> Unit) {
         cancelDownload()
-        pack.remove()
-        return true
+        worker.execute {
+            release()
+            val ok = runCatching { pack.remove() }.isSuccess
+            main.post { done(ok) }
+        }
     }
 
     fun downloadBaseModel(
@@ -74,6 +98,7 @@ internal class OfflineTranslator(context: Context) {
         }
         activeDownload = work
         worker.execute {
+            release()
             try {
                 try {
                     pack.download(
@@ -175,6 +200,7 @@ internal class OfflineTranslator(context: Context) {
             return
         }
         val model = TranslateRemoteModel.Builder(code).build()
+        trim()
         mgr.deleteDownloadedModel(model)
             .addOnSuccessListener { main.post { onDone(true) } }
             .addOnFailureListener { main.post { onDone(false) } }
@@ -200,6 +226,7 @@ internal class OfflineTranslator(context: Context) {
             onDone(null, "Offline translation model not installed")
             return
         }
+        main.removeCallbacks(idle)
         worker.execute {
             try {
                 val result = when {
@@ -217,14 +244,18 @@ internal class OfflineTranslator(context: Context) {
                 }
                 main.post { onDone(result.trim(), null) }
             } catch (e: Throwable) {
+                release()
                 main.post { onDone(null, e.message ?: "Offline translation failed") }
+            } finally {
+                main.removeCallbacks(idle)
+                if (!worker.isShutdown) main.postDelayed(idle, 20_000L)
             }
         }
     }
 
     private fun runDecoderChunked(text: String, toBurmese: Boolean): String {
-        val stop = AtomicBoolean(false)
-        return Decoder(pack.folder, stop).use { decoder ->
+        val active = decoder ?: Decoder(pack.folder, AtomicBoolean(false)).also { decoder = it }
+        return active.let { decoder ->
             val lines = text.split("\n")
             lines.joinToString("\n") { line ->
                 val trimmed = line.trim()
@@ -241,11 +272,34 @@ internal class OfflineTranslator(context: Context) {
         if (decoder.tokens(text) <= maxTokens) return listOf(text)
         val sentenceRegex = Regex("(?<=[။.!?。！？])\\s*")
         val parts = text.split(sentenceRegex).filter { it.isNotBlank() }
-        if (parts.size <= 1) return listOf(text)
+        // Split even a single sentence at character boundaries, never inside a surrogate pair.
+        val bounded = parts.flatMap { part ->
+            val out = mutableListOf<String>()
+            var rest = part
+            while (decoder.tokens(rest) > maxTokens) {
+                val breaks = java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT)
+                breaks.setText(rest)
+                var last = 0
+                var space = 0
+                var pos = breaks.next()
+                while (pos != java.text.BreakIterator.DONE &&
+                    decoder.tokens(rest.substring(0, pos)) <= maxTokens) {
+                    last = pos
+                    if (rest[pos-1].isWhitespace()) space = pos
+                    pos = breaks.next()
+                }
+                check(last > 0) { "Unsegmentable text" }
+                val cut = if (space > last / 2) space else last
+                out.add(rest.substring(0, cut))
+                rest = rest.substring(cut)
+            }
+            if (rest.isNotBlank()) out.add(rest)
+            out
+        }
 
         val chunks = mutableListOf<String>()
         val buf = StringBuilder()
-        for (part in parts) {
+        for (part in bounded) {
             val candidate = if (buf.isEmpty()) part else "$buf $part"
             if (decoder.tokens(candidate) <= maxTokens) {
                 buf.clear()
@@ -277,12 +331,12 @@ internal class OfflineTranslator(context: Context) {
             if (!isMlKitModelDownloaded(src) || !isMlKitModelDownloaded(dst)) {
                 error("Offline ဘာသာစကား Pack မဒေါင်းရသေးပါ — ဆက်တင်ထဲတွင် ဒေါင်းလုဒ်လုပ်ပါ။")
             }
-            val options = TranslatorOptions.Builder()
-                .setSourceLanguage(src)
-                .setTargetLanguage(dst)
-                .build()
-            val translator = Translation.getClient(options)
-            try {
+            val translator = clients.getOrPut(src to dst) {
+                if (clients.size >= 2) clients.remove(clients.keys.first())?.close()
+                Translation.getClient(TranslatorOptions.Builder()
+                    .setSourceLanguage(src).setTargetLanguage(dst).build())
+            }
+            kotlinx.coroutines.withTimeout(15_000L) {
                 suspendCancellableCoroutine<String> { cont ->
                     translator.translate(text)
                         .addOnSuccessListener { out -> if (cont.isActive) cont.resume(out) }
@@ -290,8 +344,6 @@ internal class OfflineTranslator(context: Context) {
                             if (cont.isActive) cont.resumeWithException(e)
                         }
                 }
-            } finally {
-                translator.close()
             }
         }
 

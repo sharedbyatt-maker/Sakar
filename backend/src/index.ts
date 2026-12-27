@@ -164,6 +164,7 @@ interface TranslateRequest {
   speakerGender?: string;
   includePronunciation?: boolean;
   spokenBurmese?: boolean;
+  live?: boolean;
   recentTurns?: Array<{ source?: string; translated?: string }>;
 }
 
@@ -407,7 +408,8 @@ async function translateWithGemini(
   speakerGender: string,
   includePronunciation: boolean,
   spokenBurmese: boolean,
-  recentTurns: Array<{ source?: string; translated?: string }>
+  recentTurns: Array<{ source?: string; translated?: string }>,
+  live = false
 ): Promise<{ translated: string; pronunciation?: string; detectedLang?: string }> {
   const model = (env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
@@ -466,7 +468,7 @@ async function translateWithGemini(
           responseMimeType: "application/json",
         },
       }),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(live ? 3800 : 10000),
     });
 
     if (!res.ok) {
@@ -524,7 +526,7 @@ async function translateWithGemini(
         maxOutputTokens: 4096,
       },
     }),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(live ? 3800 : 8000),
   });
 
   if (!res.ok) {
@@ -665,11 +667,8 @@ async function translateWithM2M100(
   return result?.translated_text?.trim() ?? "";
 }
 
-async function translateWithAzure(
-  env: Env,
-  text: string,
-  from: string,
-  to: string
+${dummy},
+  live = false
 ): Promise<string> {
   const endpoint = `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
   const headers: Record<string, string> = {
@@ -683,7 +682,7 @@ async function translateWithAzure(
     method: "POST",
     headers,
     body: JSON.stringify([{ Text: text }]),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(live ? 2200 : 8000),
   });
   if (!res.ok) throw new Error(`azure_http_${res.status}`);
   const data = (await res.json()) as Array<{
@@ -702,7 +701,8 @@ async function runTranslationChain(
   speakerGender: string,
   includePronunciation: boolean,
   spokenBurmese: boolean,
-  recentTurns: Array<{ source?: string; translated?: string }>
+  recentTurns: Array<{ source?: string; translated?: string }>,
+  live = false
 ): Promise<{
   translated: string;
   pronunciation?: string;
@@ -735,7 +735,7 @@ async function runTranslationChain(
           speakerGender,
           includePronunciation,
           spokenBurmese,
-          recentTurns
+          recentTurns, live
         );
         if (preservesValues(text, res.translated)) {
           return { ...res, provider };
@@ -745,16 +745,16 @@ async function runTranslationChain(
           env,
           text,
           source!,
-          to
+          to, live
         );
         if (preservesValues(text, translated)) return { translated, provider, detectedLang: source };
       } else if (provider === "sealion") {
         const translated = await bounded(translateWithSeaLion(env, text, source!, to,
           [contextInstruction(context), languageRule(to), toneInstruction(tone, speakerGender, to),
-           recentTurns.length ? "Prior turns for context only: " + JSON.stringify(recentTurns) : ""].join(" ")), 3500);
+           recentTurns.length ? "Prior turns for context only: " + JSON.stringify(recentTurns) : ""].join(" ")), live ? 1600 : 3500);
         if (preservesValues(text, translated)) return { translated, provider, detectedLang: source };
       } else {
-        const translated = await bounded(translateWithM2M100(env, text, source!, to), 2500);
+        const translated = await bounded(translateWithM2M100(env, text, source!, to), live ? 1200 : 2500);
         if (preservesValues(text, translated)) return { translated, provider, detectedLang: source };
       }
     } catch (err) {
@@ -1079,7 +1079,7 @@ export default {
         speakerGender,
         includePronunciation,
         spokenBurmese,
-        recentTurns
+        recentTurns, payload.live === true
       );
       translated = result.translated;
       pronunciation = result.pronunciation;

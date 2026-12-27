@@ -575,6 +575,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         includePronunciation: fromMyanmar,
         spokenBurmese: state.spokenBurmese,
         forceOffline: state.offlineModeOnly,
+        live: state.liveModeActive,
         recentTurns: state.liveModeActive && !voice.offlineOnly ? recent : const [],
       );
 

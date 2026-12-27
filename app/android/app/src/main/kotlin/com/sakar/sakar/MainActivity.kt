@@ -80,6 +80,11 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        offlinePlugin?.trim()
+    }
+
     override fun onDestroy() {
         offlinePlugin?.dispose()
         offlinePlugin = null

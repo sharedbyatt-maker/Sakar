@@ -108,6 +108,7 @@ class TranslateApi {
     bool includePronunciation = false,
     bool spokenBurmese = true,
     bool forceOffline = false,
+    bool live = false,
     List<Map<String, String>> recentTurns = const [],
   }) async {
     final cleaned = BurmeseText.normalizeMyanmar(text);
@@ -135,7 +136,7 @@ class TranslateApi {
       return _translateUncached(key: key, cleaned: cleaned, from: from, to: to,
         context: context, tone: tone, speakerGender: speakerGender,
         includePronunciation: includePronunciation, spokenBurmese: spokenBurmese,
-        forceOffline: forceOffline, recentTurns: recentTurns);
+        forceOffline: forceOffline, live: live, recentTurns: recentTurns);
     }
 
     // 1. L1 In-memory LRU cache (0 ms, 0 disk, 0 network)
@@ -148,7 +149,8 @@ class TranslateApi {
     }
 
     // 2. Deduplicate identical in-flight network requests
-    final existing = _inFlight[key];
+    final requestKey = '$key:live=$live';
+    final existing = _inFlight[requestKey];
     if (existing != null) {
       return existing;
     }
@@ -163,14 +165,14 @@ class TranslateApi {
       speakerGender: speakerGender,
       includePronunciation: includePronunciation,
       spokenBurmese: spokenBurmese,
-      forceOffline: forceOffline,
+      forceOffline: forceOffline, live: live,
       recentTurns: recentTurns,
     );
-    _inFlight[key] = future;
+    _inFlight[requestKey] = future;
     try {
       return await future;
     } finally {
-      _inFlight.remove(key);
+      _inFlight.remove(requestKey);
     }
   }
 
@@ -200,6 +202,7 @@ class TranslateApi {
     required bool includePronunciation,
     required bool spokenBurmese,
     required bool forceOffline,
+    required bool live,
     required List<Map<String, String>> recentTurns,
   }) async {
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
@@ -242,6 +245,7 @@ class TranslateApi {
               'X-App-Token': AppConfig.appApiToken,
             },
             body: encodeTranslation({
+              if (live) 'live': true,
               'text': cleaned,
               'from': from,
               'to': to,
@@ -252,7 +256,7 @@ class TranslateApi {
               'spokenBurmese': spokenBurmese,
             }, recentTurns),
           )
-          .timeout(AppConfig.apiTimeout);
+          .timeout(live ? const Duration(seconds: 8) : AppConfig.apiTimeout);
     } catch (_) {
       final fallback = await _tryOfflineTranslate(skipLocal: skipLocal,
         cleaned: cleaned,
@@ -267,7 +271,7 @@ class TranslateApi {
       );
     }
 
-    if ([502, 503, 504].contains(response.statusCode)) {
+    if ([429, 502, 503, 504].contains(response.statusCode)) {
       final fallback = await _tryOfflineTranslate(skipLocal: skipLocal,cleaned: cleaned, from: from,
         to: to, spokenBurmese: spokenBurmese, spFlag: spFlag);
       if (fallback != null) return fallback;
