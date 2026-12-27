@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../core/live_turn.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/app_config.dart';
@@ -203,6 +204,11 @@ class TranslatorController extends StateNotifier<TranslatorState> {
   final AdService ads;
   Timer? _adFreeTimer;
   Timer? _micTimer;
+  TurnPhase phase = TurnPhase.idle;
+  int _translationFailures = 0;
+  Future<void> _silence() async {
+    await Future.wait([voice.stopListening(), voice.stopSpeaking()]);
+  }
   int _session = 0;
   bool _current(int id) => mounted && id == _session;
   late final Future<void> ready;
@@ -395,10 +401,12 @@ class TranslatorController extends StateNotifier<TranslatorState> {
 
   Future<void> stopLiveMode() async {
     _session++;
+    phase = TurnPhase.idle;
+    _translationFailures = 0;
     _micTimer?.cancel();
     state = state.copyWith(liveModeActive: false, activeMic: ActiveMic.none,
       isTranslating: false);
-    await Future.wait([voice.stopListening(), voice.stopSpeaking()]);
+    await _silence();
   }
 
   Future<void> toggleMic(ActiveMic target) async {
@@ -412,67 +420,111 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     await _startListeningTurn(target);
   }
 
-  Future<void> _startListeningTurn(ActiveMic target) async {
+  Future<void> _startListeningTurn(ActiveMic target, {
+    int failures = 0, String prefix = '', int segments = 0,
+  }) async {
     final id = ++_session;
     _micTimer?.cancel();
     await voice.stopListening();
     if (!_current(id)) return;
-    final listenLang =
-        target == ActiveMic.myanmar ? AppLanguages.myanmar : state.foreignLang;
+    final my = target == ActiveMic.myanmar;
+    final lang = my ? AppLanguages.myanmar : state.foreignLang;
+    phase = prefix.isEmpty ? TurnPhase.listening : TurnPhase.continuing;
+    state = state.copyWith(activeMic: target, clearError: true, isTranslating: false);
+    var ended = false;
+    var partial = '';
+    var hearing = false;
+    final elapsed = Stopwatch()..start();
 
-    state = state.copyWith(activeMic: target, clearError: true);
-    void failed() {
-      if (!_current(id)) return;
-      unawaited(stopLiveMode());
-      state = state.copyWith(errorMessage: voice.offlineOnly
-          ? 'အော့ဖ်လိုင်း အသံဖမ်းစနစ် မရပါ။ စာရိုက်ထည့်ပါ။'
-          : 'အသံဖမ်းမရပါ။ ပြန်စမ်းပါ။');
+    void commit(String words) {
+      unawaited(translateText(text: words, fromMyanmar: my));
     }
-    _micTimer = Timer(const Duration(seconds: 35), failed);
-    final started = await voice.startListening(
-      onFailure: failed,
-      language: listenLang,
-      pauseFor: const Duration(seconds: 2),
-      onResult: (words, isFinal) {
-        if (!_current(id)) return;
-        if (target == ActiveMic.myanmar) {
-          state = state.copyWith(myanmarText: words);
-        } else {
-          state = state.copyWith(foreignText: words);
-        }
-        if (isFinal) {
-          _micTimer?.cancel();
-          state = state.copyWith(activeMic: ActiveMic.none);
-          if (words.trim().isNotEmpty) {
-            translateText(
-              text: words,
-              fromMyanmar: target == ActiveMic.myanmar,
-            );
-          } else if (state.liveModeActive) {
-            // Re-open same speaker mic if silence timed out without speech.
-            Future.delayed(const Duration(milliseconds: 300), () {
-              if (_current(id) && state.liveModeActive && state.activeMic == ActiveMic.none) {
-                _startListeningTurn(target);
-              }
-            });
-          }
-        }
-      },
-    );
 
-    if (!_current(id)) return;
-    if (!started) {
+    void finish(String words, {String? error}) {
+      if (!_current(id) || ended) return;
+      ended = true;
       _micTimer?.cancel();
-      if (voice.offlineOnly) {
-        failed();
+      state = state.copyWith(activeMic: ActiveMic.none);
+      final live = state.liveModeActive;
+      final silence = error == null || error.contains('no_match') ||
+          error.contains('speech_timeout');
+      final piece = words.trim();
+      final combined = LiveTurn.join(prefix, piece, lang.apiCode);
+      if (piece.isNotEmpty) {
+        final boundary = elapsed.elapsed.inSeconds >= 27 ||
+            (elapsed.elapsedMilliseconds < 1200 && partial.isNotEmpty);
+        if (live && segments < 5 && !LiveTurn.terminal(combined) &&
+            (boundary || LiveTurn.incomplete(combined))) {
+          unawaited(_startListeningTurn(target, prefix: combined, segments: segments + 1));
+        } else {
+          commit(combined);
+        }
         return;
       }
-      state = state.copyWith(
-        liveModeActive: false,
-        activeMic: ActiveMic.none,
-        errorMessage:
-            'အသံဖမ်းစနစ် (Google Speech Services) မရပါ — ခွင့်ပြုချက်နှင့် Speech engine ကို စစ်ပါ။',
-      );
+      if (prefix.isNotEmpty && silence && partial.isEmpty) {
+        commit(prefix);
+        return;
+      }
+      final permanent = error != null && (error.contains('permission') ||
+          error.contains('language_unavailable') || error.contains('unsupported'));
+      if (live && !permanent && failures < (silence ? 5 : 3)) {
+        phase = TurnPhase.recovering;
+        _micTimer = Timer(Duration(milliseconds: 300 * (failures + 1)), () {
+          if (_current(id) && state.liveModeActive) {
+            unawaited(_startListeningTurn(target, failures: failures + 1,
+              prefix: prefix, segments: segments));
+          }
+        });
+        return;
+      }
+      unawaited(stopLiveMode());
+      phase = TurnPhase.paused;
+      state = state.copyWith(errorMessage: error?.contains('permission') == true
+          ? 'မိုက်ခရိုဖုန်း အသုံးပြုခွင့် ပေးပါ။'
+          : voice.offlineOnly
+              ? '${lang.burmeseName} အော့ဖ်လိုင်း အသံဖမ်းစနစ် မရပါ။ ဖုန်းထဲက အသံဖမ်းဘာသာစကားကို စစ်ပါ။'
+              : 'အသံသေချာမကြားရပါ။ မိုက်ကို ပြန်နှိပ်ပါ။');
+    }
+
+    void watchdog(Duration delay) {
+      _micTimer?.cancel();
+      _micTimer = Timer(delay, () => finish('', error: 'speech_timeout'));
+    }
+
+    watchdog(const Duration(seconds: 100));
+    final started = await voice.startListening(
+      language: lang,
+      pauseFor: const Duration(milliseconds: 2700),
+      onFailure: (cause) => finish('', error: cause),
+      onStatus: (status) {
+        if (!_current(id) || ended) return;
+        if (status == 'speech') {
+          hearing = true;
+          watchdog(const Duration(seconds: 100));
+        } else if (status == 'done' || status == 'notListening') {
+          watchdog(const Duration(milliseconds: 1300));
+        }
+      },
+      onResult: (words, isFinal) {
+        if (!_current(id) || ended) return;
+        if (isFinal) {
+          finish(words);
+          return;
+        }
+        if (words.trim().isEmpty) return;
+        hearing = true;
+        partial = words.trim();
+        watchdog(const Duration(seconds: 100));
+        final preview = LiveTurn.join(prefix, partial, lang.apiCode);
+        state = my ? state.copyWith(myanmarText: preview)
+                   : state.copyWith(foreignText: preview);
+      },
+    );
+    if (!_current(id) || ended) return;
+    if (!started) {
+      finish('', error: voice.offlineOnly ? 'unsupported' : 'start_failed');
+    } else if (prefix.isNotEmpty && !hearing) {
+      watchdog(const Duration(milliseconds: 2300));
     }
   }
 
@@ -486,6 +538,11 @@ class TranslatorController extends StateNotifier<TranslatorState> {
 
     final id = ++_session;
     _micTimer?.cancel();
+    phase = TurnPhase.translating;
+    if (state.activeMic != ActiveMic.none || voice.isListening) {
+      await voice.stopListening();
+      if (!_current(id)) return;
+    }
     final srcCode = autoDetect
         ? 'auto'
         : (fromMyanmar ? AppLanguages.myanmar.apiCode : state.foreignLang.apiCode);
@@ -522,6 +579,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       );
 
       if (!_current(id)) return;
+      _translationFailures = 0;
       final turn = ConversationTurn(
         canShare: state.liveModeActive && !result.fromOfflineAi &&
             result.engine != 'Dictionary' && !voice.offlineOnly,
@@ -554,7 +612,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       );
 
       if (!api.privateMode && state.contextMode != TranslateContext.medical) {
-        await db.addHistory(
+        unawaited(db.addHistory(
           HistoryItem(
             sourceLang: result.detectedLang ?? (fromMyanmar ? 'my' : state.foreignLang.apiCode),
             targetLang: dst.apiCode,
@@ -562,39 +620,31 @@ class TranslatorController extends StateNotifier<TranslatorState> {
             translatedText: result.text,
             createdAt: DateTime.now().millisecondsSinceEpoch,
           ),
-        );
+        ).catchError((Object _) {
+          if (_current(id)) {
+            state = state.copyWith(errorMessage: 'မှတ်တမ်း မသိမ်းနိုင်ပါ။');
+          }
+        }));
       }
 
       if (!_current(id)) return;
       // Speak output and wait for completion before Ping-Pong switches mic.
-      if (result.text.isNotEmpty) {
-        if (fromMyanmar && state.autoSpeakForeign) {
-          await voice.speak(
-            text: result.text,
-            language: dst,
-            speed: state.ttsSpeed,
-          );
-        } else if (!fromMyanmar &&
-            (state.liveModeActive ||
-                (state.autoSpeakForeign && state.offlineBurmeseVoiceReady))) {
-          // Speaks via Nara Mini v1 offline Burmese voice when installed, or OS TTS if available.
-          await voice.speak(
-            text: result.text,
-            language: AppLanguages.myanmar,
-            speed: state.ttsSpeed,
-            allowBurmeseIfAvailable: true,
-          );
+      if (result.text.isNotEmpty && (state.liveModeActive ||
+          (state.autoSpeakForeign && (fromMyanmar || state.offlineBurmeseVoiceReady)))) {
+        phase = TurnPhase.speaking;
+        try {
+          await voice.speak(text: result.text, language: dst, speed: state.ttsSpeed,
+            allowBurmeseIfAvailable: !fromMyanmar);
+        } catch (_) {
+          if (!_current(id)) return;
+          await voice.stopSpeaking();
+          if (!_current(id)) return;
+          state = state.copyWith(errorMessage: 'အသံမဖတ်နိုင်ပါ။ ဘာသာပြန်စာကို ကြည့်ပါ။');
         }
       }
-
       if (!_current(id)) return;
-      // Ping-Pong auto-switch to the other speaker if Live Mode is still active!
-      if (state.liveModeActive && voice.offlineOnly && fromMyanmar) {
-        state = state.copyWith(liveModeActive: false,
-          errorMessage: 'နိုင်ငံခြားဘာသာ အသံဖမ်းရန် အွန်လိုင်းလိုပါသည်။ စာရိုက်၍ ဆက်သုံးနိုင်ပါသည်။');
-        return;
-      }
       if (state.liveModeActive) {
+        phase = TurnPhase.switching;
         final nextSpeaker =
             fromMyanmar ? ActiveMic.foreign : ActiveMic.myanmar;
         await Future.delayed(const Duration(milliseconds: 350));
@@ -602,10 +652,22 @@ class TranslatorController extends StateNotifier<TranslatorState> {
           await _startListeningTurn(nextSpeaker);
         }
       } else {
+        phase = TurnPhase.idle;
         ads.recordCompletedTurn(isBusy: state.activeMic != ActiveMic.none);
       }
     } catch (e) {
       if (!_current(id)) return;
+      if (state.liveModeActive && ++_translationFailures <= 2) {
+        phase = TurnPhase.recovering;
+        state = state.copyWith(isTranslating: false, errorMessage: e.toString());
+        _micTimer = Timer(const Duration(milliseconds: 800), () {
+          if (_current(id) && state.liveModeActive) {
+            unawaited(_startListeningTurn(fromMyanmar ? ActiveMic.myanmar : ActiveMic.foreign));
+          }
+        });
+        return;
+      }
+      phase = TurnPhase.paused;
       state = state.copyWith(
         isTranslating: false,
         liveModeActive: false,

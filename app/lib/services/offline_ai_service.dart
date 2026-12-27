@@ -150,7 +150,8 @@ class OfflineAiService {
             'speakBurmese',
             {'text': text, 'speed': speed},
           )
-          .timeout(const Duration(seconds: 25), onTimeout: () => false);
+          .timeout(Duration(seconds: (10 + text.runes.length / (4 * speed))
+              .ceil().clamp(25, 120).toInt()), onTimeout: () => false);
       return ok == true;
     } catch (_) {
       return false;
@@ -182,7 +183,7 @@ class OfflineAiService {
         _asrSub?.cancel();
         _asrSub = null;
         onError?.call(ev['message']?.toString() ?? 'Offline ASR error');
-        onResult('', true);
+        return;
       }
     });
     try {

@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:async';
+import '../core/live_turn.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../core/languages.dart';
@@ -41,7 +43,7 @@ class VoiceService {
     return status;
   }
 
-  Future<bool> ensureReady() async {
+  Future<void> _prepareTts() async {
     if (!_ttsReady) {
       if (Platform.isIOS) {
         await _tts.setSharedInstance(true);
@@ -67,8 +69,9 @@ class VoiceService {
       _ttsReady = true;
     }
 
-    await refreshOfflineCapabilities();
+  }
 
+  Future<bool> ensureReady() async {
     if (!_sttReady) {
       try {
         _sttReady = await _stt.initialize(
@@ -85,7 +88,7 @@ class VoiceService {
     required AppLanguage language,
     required void Function(String text, bool isFinal) onResult,
     void Function(String status)? onStatus,
-    void Function()? onFailure,
+    void Function(String)? onFailure,
     Duration pauseFor = const Duration(seconds: 2),
   }) async {
     try {
@@ -109,7 +112,7 @@ class VoiceService {
               onResult(words, isFinal);
             },
             onError: (_) {
-              onFailure?.call();
+              if (epoch == _listenEpoch) onFailure?.call('recognition');
               _offlineAsrListening = false;
             },
           );
@@ -122,11 +125,12 @@ class VoiceService {
       final ready = await ensureReady();
       if (!ready || offlineOnly || epoch != _listenEpoch) return false;
 
-      if (onStatus != null) {
-        _stt.statusListener = onStatus;
-      }
-
-      _stt.errorListener = (_) => onFailure?.call();
+      _stt.statusListener = (status) {
+        if (epoch == _listenEpoch) onStatus?.call(status);
+      };
+      _stt.errorListener = (error) {
+        if (epoch == _listenEpoch) onFailure?.call(error.errorMsg);
+      };
       await _stt.listen(
         localeId: language.asrLocale,
         listenOptions: SpeechListenOptions(
@@ -134,10 +138,10 @@ class VoiceService {
           cancelOnError: true,
           listenMode: ListenMode.dictation,
         ),
-        listenFor: const Duration(seconds: 30),
+        listenFor: const Duration(seconds: 90),
         pauseFor: pauseFor,
         onResult: (result) {
-          onResult(result.recognizedWords, result.finalResult);
+          if (epoch == _listenEpoch) onResult(result.recognizedWords, result.finalResult);
         },
       );
       return true;
@@ -150,10 +154,10 @@ class VoiceService {
     _listenEpoch++;
     if (_offlineAsrListening) {
       _offlineAsrListening = false;
-      await _offlineAi?.stopBurmeseAsr();
+      await _offlineAi?.cancelBurmeseAsr();
     }
     if (_stt.isListening) {
-      await _stt.stop();
+      await _stt.cancel();
     }
   }
 
@@ -181,16 +185,27 @@ class VoiceService {
         if (_stt.isListening) await _stt.stop();
         await _tts.stop();
         if (epoch != _speechEpoch) return;
-        await ai.speakBurmese(trimmed, speed: speed);
-        return;
+        var played = 0;
+        for (final part in LiveTurn.speechChunks(trimmed)) {
+          if (epoch != _speechEpoch) return;
+          if (!await ai.speakBurmese(part, speed: speed)) {
+            if (epoch != _speechEpoch) return;
+            await ai.stopBurmeseSpeech();
+            if (offlineOnly || played > 0) throw StateError('voice unavailable');
+            break;
+          }
+          played++;
+        }
+        if (played > 0) return;
       }
     }
 
     if (offlineOnly) return;
-    await ensureReady();
+    await _prepareTts();
+    if (epoch != _speechEpoch || offlineOnly) return;
 
     if (!language.supportsNativeTts) {
-      if (!allowBurmeseIfAvailable || !_burmeseTtsAvailable) return;
+      if (!allowBurmeseIfAvailable || !_burmeseTtsAvailable) throw StateError('voice unavailable');
     }
 
     if (_stt.isListening) {
@@ -202,9 +217,17 @@ class VoiceService {
     await _tts.setLanguage(language.ttsLocale);
     await _tts.setSpeechRate(mappedRate);
     if (epoch != _speechEpoch || offlineOnly) return;
-    await _tts
-        .speak(trimmed)
-        .timeout(const Duration(seconds: 12), onTimeout: () => null);
+    for (final part in LiveTurn.speechChunks(trimmed)) {
+      if (epoch != _speechEpoch || offlineOnly) return;
+      final seconds = (8 + part.runes.length / (4 * speed)).ceil().clamp(12, 120);
+      try {
+        final ok = await _tts.speak(part).timeout(Duration(seconds: seconds.toInt()));
+        if (epoch == _speechEpoch && ok == 0) throw StateError('speech interrupted');
+      } on TimeoutException {
+        if (epoch == _speechEpoch) await _tts.stop();
+        rethrow;
+      }
+    }
   }
 
   Future<void> stopSpeaking() async {
