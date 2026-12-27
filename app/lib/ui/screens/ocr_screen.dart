@@ -41,6 +41,10 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
   Future<void> _pickAndScan(ImageSource source) async {
     setState(() => _error = null);
 
+    if (ref.read(voiceServiceProvider).offlineOnly && OcrService.usesCloudVision(_sourceLang)) {
+      setState(() => _error = 'ဒီဘာသာစကားအတွက် OCR အွန်လိုင်းမုဒ် လိုအပ်ပါတယ်။');
+      return;
+    }
     XFile? picked;
     try {
       picked = await _picker.pickImage(
@@ -200,7 +204,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
         _isProcessing = false;
       });
       if (res.translated.isNotEmpty) {
-        await ref.read(localDbProvider).addHistory(
+        if (!ref.read(translateApiProvider).privateMode) await ref.read(localDbProvider).addHistory(
               HistoryItem(
                 sourceLang: _sourceLang.apiCode,
                 targetLang: _targetLang.apiCode,
@@ -261,7 +265,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
         _isProcessing = false;
       });
       if (result.text.isNotEmpty) {
-        await ref.read(localDbProvider).addHistory(
+        if (!ref.read(translateApiProvider).privateMode) await ref.read(localDbProvider).addHistory(
               HistoryItem(
                 sourceLang: _sourceLang.apiCode,
                 targetLang: _targetLang.apiCode,

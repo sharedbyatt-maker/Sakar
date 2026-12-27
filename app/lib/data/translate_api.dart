@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import '../core/app_config.dart';
 import '../core/burmese_text.dart';
 import '../services/offline_ai_service.dart';
+import '../core/translation_policy.dart';
 import 'local_db.dart';
 
 class TranslateResult {
@@ -62,6 +63,14 @@ class TranslateException implements Exception {
 class TranslateApi {
   static const int _maxMemoryEntries = 100;
 
+  bool offlineOnly = false;
+  bool privateMode = false;
+  void _requireCloud() {
+    if (offlineOnly || privateMode) {
+      throw const TranslateException('ဤလုပ်ဆောင်ချက်အတွက် အွန်လိုင်းမုဒ် လိုအပ်ပါတယ်။');
+    }
+  }
+
   final LocalDb _db;
   final http.Client _client;
   final OfflineAiService? _offlineAi;
@@ -72,7 +81,7 @@ class TranslateApi {
       : _client = client ?? http.Client();
 
   String _cacheKey(String from, String to, String cleaned) =>
-      '$from|$to|${cleaned.toLowerCase()}';
+      '$from|$to|$cleaned';
 
   void _rememberInMemory(String key, String translated) {
     _memoryCache.remove(key);
@@ -98,9 +107,8 @@ class TranslateApi {
     bool forceOffline = false,
     List<Map<String, String>> recentTurns = const [],
   }) async {
-    final cleaned = BurmeseText.collapseRepetitions(
-      BurmeseText.normalizeMyanmar(text),
-    );
+    final cleaned = BurmeseText.normalizeMyanmar(text);
+    forceOffline = forceOffline || offlineOnly || privateMode;
     if (cleaned.isEmpty) {
       return const TranslateResult(text: '', fromCache: true);
     }
@@ -111,10 +119,17 @@ class TranslateApi {
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
     final spFlag = (to == 'my' && !spokenBurmese) ? 'w1' : 's1';
     final key = _cacheKey(
-      'v2:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag',
+      'v3:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag',
       to,
       cleaned,
     );
+
+    if (forceOffline || recentTurns.isNotEmpty || context == 'medical') {
+      return _translateUncached(key: key, cleaned: cleaned, from: from, to: to,
+        context: context, tone: tone, speakerGender: speakerGender,
+        includePronunciation: includePronunciation, spokenBurmese: spokenBurmese,
+        forceOffline: forceOffline, recentTurns: recentTurns);
+    }
 
     // 1. L1 In-memory LRU cache (0 ms, 0 disk, 0 network)
     if (!forceOffline) {
@@ -182,17 +197,18 @@ class TranslateApi {
   }) async {
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
     final spFlag = (to == 'my' && !spokenBurmese) ? 'w1' : 's1';
-    final dbFromKey = 'v2:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag';
+    final dbFromKey = 'v3:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag';
 
     // 3. L2 Local SQLite cache (0 network, $0 quota)
-    final localHit = await _db.getCached(dbFromKey, to, cleaned);
+    final cacheable = !forceOffline && context != 'medical' && recentTurns.isEmpty;
+    final localHit = cacheable ? await _db.getCached(dbFromKey, to, cleaned) : null;
     if (localHit != null && localHit.isNotEmpty) {
       _rememberInMemory(key, localHit);
       return _decodeCached(localHit);
     }
 
     // 3b. Explicit Offline-Only Mode -> run on-device model directly (isolated cache!)
-    if (forceOffline) {
+    if (forceOffline || offlineOnly || privateMode) {
       final offline = await _tryOfflineTranslate(
         cleaned: cleaned,
         from: from,
@@ -217,7 +233,7 @@ class TranslateApi {
               'Content-Type': 'application/json; charset=utf-8',
               'X-App-Token': AppConfig.appApiToken,
             },
-            body: jsonEncode({
+            body: encodeTranslation({
               'text': cleaned,
               'from': from,
               'to': to,
@@ -226,8 +242,7 @@ class TranslateApi {
               'speakerGender': speakerGender,
               'includePronunciation': includePronunciation,
               'spokenBurmese': spokenBurmese,
-              if (recentTurns.isNotEmpty) 'recentTurns': recentTurns,
-            }),
+            }, recentTurns),
           )
           .timeout(AppConfig.apiTimeout);
     } catch (_) {
@@ -244,6 +259,11 @@ class TranslateApi {
       );
     }
 
+    if ([502, 503, 504].contains(response.statusCode)) {
+      final fallback = await _tryOfflineTranslate(cleaned: cleaned, from: from,
+        to: to, spokenBurmese: spokenBurmese, spFlag: spFlag);
+      if (fallback != null) return fallback;
+    }
     if (response.statusCode == 400 || response.statusCode == 413) {
       throw const TranslateException(
         'စာသား ရှည်လွန်းပါသည် — အများဆုံး စာလုံး ၂၀၀၀ အထိသာ ဘာသာပြန်နိုင်ပါသည်။',
@@ -274,7 +294,7 @@ class TranslateApi {
       }
     }
 
-    if (translated.isNotEmpty) {
+    if (cacheable && translated.isNotEmpty) {
       final encoded = jsonEncode({
         't': translated,
         if (pronunciation != null && pronunciation.isNotEmpty) 'p': pronunciation,
@@ -304,7 +324,16 @@ class TranslateApi {
   }) async {
     final ai = _offlineAi;
     if (ai == null) return null;
-    final src = from == 'auto' ? 'en' : from;
+    final src = from == 'auto' ? detectSource(cleaned) : from;
+    if (src == null || src == to) {
+      throw const TranslateException('မူရင်းဘာသာစကားကို ရွေးပေးပါ။');
+    }
+    if (privateMode) {
+      final output = await ai.translateOffline(text: cleaned, from: src, to: to);
+      if (output == null || output.trim().isEmpty) return null;
+      return TranslateResult(text: output, fromCache: false, fromOfflineAi: true,
+        detectedLang: src);
+    }
     // Keep offline translations in a separate cache namespace so they never overwrite
     // online Gemini results (which include pronunciation, context, and tone).
     final offlineDbKey = 'offline:$src:$spFlag';
@@ -356,6 +385,7 @@ class TranslateApi {
     required String to,
     String mimeType = 'image/jpeg',
   }) async {
+    _requireCloud();
     final uri = Uri.parse('${AppConfig.workerBaseUrl}/v1/ocr-translate');
     final http.Response response;
     try {
@@ -410,6 +440,7 @@ class TranslateApi {
     required String text,
     String context = 'daily',
   }) async {
+    _requireCloud();
     final uri = Uri.parse('${AppConfig.workerBaseUrl}/v1/understand');
     final http.Response response;
     try {

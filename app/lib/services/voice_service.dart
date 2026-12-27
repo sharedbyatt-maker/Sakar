@@ -19,6 +19,7 @@ class VoiceService {
   bool _hasOfflineBurmeseVoice = false;
   bool _hasOfflineBurmeseAsr = false;
   bool _offlineAsrListening = false;
+  bool offlineOnly = false;
   bool preferOfflineBurmeseMic = true;
 
   VoiceService([this._offlineAi]);
@@ -82,6 +83,7 @@ class VoiceService {
     required AppLanguage language,
     required void Function(String text, bool isFinal) onResult,
     void Function(String status)? onStatus,
+    void Function()? onFailure,
     Duration pauseFor = const Duration(seconds: 2),
   }) async {
     try {
@@ -90,7 +92,7 @@ class VoiceService {
 
       // Use offline Freococo Burmese ASR when bundled & preferred (works without Google Services!).
       final ai = _offlineAi;
-      if (language.apiCode == 'my' && ai != null && preferOfflineBurmeseMic) {
+      if (language.apiCode == 'my' && ai != null && (preferOfflineBurmeseMic || offlineOnly)) {
         if (!_hasOfflineBurmeseAsr) {
           await refreshOfflineCapabilities();
         }
@@ -102,6 +104,7 @@ class VoiceService {
               onResult(words, isFinal);
             },
             onError: (_) {
+              onFailure?.call();
               _offlineAsrListening = false;
             },
           );
@@ -110,6 +113,7 @@ class VoiceService {
         }
       }
 
+      if (offlineOnly) return false;
       final ready = await ensureReady();
       if (!ready) return false;
 
@@ -117,6 +121,7 @@ class VoiceService {
         _stt.statusListener = onStatus;
       }
 
+      _stt.errorListener = (_) => onFailure?.call();
       await _stt.listen(
         localeId: language.asrLocale,
         listenOptions: SpeechListenOptions(
@@ -173,6 +178,7 @@ class VoiceService {
       }
     }
 
+    if (offlineOnly) return;
     await ensureReady();
 
     if (!language.supportsNativeTts) {

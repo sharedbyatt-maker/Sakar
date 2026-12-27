@@ -9,6 +9,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final container = ProviderContainer();
 
+  await container.read(translatorControllerProvider.notifier).ready;
+
   // Initialize AdMob in the background so startup never blocks on splash screen.
   unawaited(container.read(adServiceProvider).init());
 

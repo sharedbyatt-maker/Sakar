@@ -15,6 +15,7 @@ class HistoryScreen extends ConsumerStatefulWidget {
 
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   String _query = '';
+  int _limit = 200;
   bool _favoritesOnly = false;
 
   @override
@@ -64,15 +65,12 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         ),
         Expanded(
           child: FutureBuilder<List<HistoryItem>>(
-            future: db.getHistory(query: _query),
+            future: db.getHistory(query: _query, favoritesOnly: _favoritesOnly, limit: _limit),
             builder: (context, snapshot) {
               if (!snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
-              final allItems = snapshot.data!;
-              final items = _favoritesOnly
-                  ? allItems.where((e) => e.isFavorite).toList()
-                  : allItems;
+              final items = snapshot.data!;
               if (items.isEmpty) {
                 return Center(
                   child: Column(
@@ -107,9 +105,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               }
               return ListView.separated(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 112),
-                itemCount: items.length,
+                itemCount: items.length + (items.length == _limit ? 1 : 0),
                 separatorBuilder: (_, __) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {
+                  if (index == items.length) {
+                    return TextButton(onPressed: () => setState(() => _limit += 200),
+                      child: const Text('ထပ်ကြည့်ရန်'));
+                  }
                   final item = items[index];
                   final targetLang = AppLanguages.byApiCode(item.targetLang);
                   return Card(
