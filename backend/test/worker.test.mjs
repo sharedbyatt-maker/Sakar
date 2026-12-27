@@ -64,6 +64,18 @@ function fixture() {
   return {stats,send,kv,env};
 }
 
+test('localized amounts survive but transposed units never leave or enter cache', async () => {
+  const {env,send,kv} = fixture();
+  let answer = '၅၀၀ ဘတ်';
+  env.AI.run = async () => ({response:answer,translated_text:answer});
+  assert.equal((await send({text:'฿500',from:'en',to:'my',live:true})).status,200);
+  answer = '$500 + ฿20';
+  const bad = await send({text:'$20 + ฿500',from:'en',to:'my',live:true});
+  assert.equal(bad.status,422);
+  assert.equal((await bad.json()).error,'value_mismatch');
+  assert.equal(kv.size,1);
+});
+
 test('fallback hits the same cache key and only bills once', async () => {
   const {stats,send,kv} = fixture();
   const result = await (await send()).json();

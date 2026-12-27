@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:sakar/core/translation_policy.dart';
@@ -8,6 +9,12 @@ import 'package:sakar/data/translate_api.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('shared multilingual quantity and unit cases', () {
+    final rows = jsonDecode(File('test/values.json').readAsStringSync()) as List;
+    for (final row in rows) {
+      expect(preservesValues(row[0], row[1]), row[2], reason: row.toString());
+    }
+  });
   test('detect script, never assume English for mixed or numeric text', () {
     expect(detectSource('ไทย'), 'th');
     expect(detectSource('日本語です'), 'ja');

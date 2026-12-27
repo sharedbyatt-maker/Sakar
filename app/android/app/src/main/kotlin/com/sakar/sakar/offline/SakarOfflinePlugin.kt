@@ -27,6 +27,7 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
 
     private var eventSink: EventChannel.EventSink? = null
     private var asrId = 0
+    private var pauseMs = 3100
     private var pendingAsrStartResult: MethodChannel.Result? = null
 
     fun attach(engine: FlutterEngine) {
@@ -71,6 +72,7 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
 
     private fun beginAsr(id: Int) {
         asr.start(
+            pauseMs = pauseMs,
             onSpeech = { emit(mapOf("id" to id, "type" to "asrSpeech")) },
             onPartial = { text ->
                 emit(mapOf("id" to id, "type" to "asrPartial", "text" to text))
@@ -164,6 +166,7 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
 
             "startBurmeseAsr" -> {
                 asrId = call.argument<Int>("id") ?: 0
+                pauseMs = call.argument<Int>("pauseMs")?.coerceIn(2200, 4000) ?: 3100
                 if (!asr.isAvailable()) {
                     result.success(false)
                     return
@@ -246,9 +249,9 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
                 val text = call.argument<String>("text") ?: ""
                 val from = call.argument<String>("from") ?: "en"
                 val to = call.argument<String>("to") ?: "my"
-                translator.translate(text, from, to) { translated, err ->
+                translator.translate(text, from, to) { translated, pivot, err ->
                     if (err == null) {
-                        result.success(mapOf("ok" to true, "text" to (translated ?: "")))
+                        result.success(mapOf("ok" to true, "text" to (translated ?: ""), "pivot" to pivot))
                     } else {
                         result.success(mapOf("ok" to false, "error" to err))
                     }

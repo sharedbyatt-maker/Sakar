@@ -210,42 +210,47 @@ internal class OfflineTranslator(context: Context) {
         text: String,
         from: String,
         to: String,
-        onDone: (translated: String?, error: String?) -> Unit,
+        onDone: (translated: String?, pivot: String?, error: String?) -> Unit,
     ) {
         val cleaned = text.trim()
         if (cleaned.isEmpty()) {
-            onDone("", null)
+            onDone("", null, null)
             return
         }
         if (from == to) {
-            onDone(cleaned, null)
+            onDone(cleaned, null, null)
             return
         }
         val needsDecoder = from == "my" || to == "my"
         if (needsDecoder && !pack.present()) {
-            onDone(null, "Offline translation model not installed")
+            onDone(null, null, "Offline translation model not installed")
             return
         }
         main.removeCallbacks(idle)
         worker.execute {
             try {
+                var pivot: String? = null
                 val result = when {
                     from == "my" && to == "en" -> runDecoderChunked(cleaned, toBurmese = false)
                     from == "en" && to == "my" -> runDecoderChunked(cleaned, toBurmese = true)
                     from == "my" -> {
                         val english = runDecoderChunked(cleaned, toBurmese = false)
+                        check(english.isNotBlank()) { "Empty pivot" }
+                        pivot = english
                         runMlKit(english, "en", to)
                     }
                     to == "my" -> {
                         val english = runMlKit(cleaned, from, "en")
+                        check(english.isNotBlank()) { "Empty pivot" }
+                        pivot = english
                         runDecoderChunked(english, toBurmese = true)
                     }
                     else -> runMlKit(cleaned, from, to)
                 }
-                main.post { onDone(result.trim(), null) }
+                main.post { onDone(result.trim(), pivot, null) }
             } catch (e: Throwable) {
                 release()
-                main.post { onDone(null, e.message ?: "Offline translation failed") }
+                main.post { onDone(null, null, e.message ?: "Offline translation failed") }
             } finally {
                 main.removeCallbacks(idle)
                 if (!worker.isShutdown) main.postDelayed(idle, 20_000L)

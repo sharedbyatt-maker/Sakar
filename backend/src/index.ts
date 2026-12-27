@@ -1,6 +1,6 @@
 import { checkBudget } from "./quota";
 export { MonthlyQuota } from "./quota";
-import { bounded, identify, shareable, checkCompletion, preservesValues } from "./policy";
+import { liveBudget, bounded, identify, shareable, checkCompletion, preservesValues } from "./policy";
 import { normalizeMyanmar, warmBurmese } from "./burmese";
 
 interface AiBinding {
@@ -409,7 +409,7 @@ async function translateWithGemini(
   includePronunciation: boolean,
   spokenBurmese: boolean,
   recentTurns: Array<{ source?: string; translated?: string }>,
-  live = false
+  budget = 0
 ): Promise<{ translated: string; pronunciation?: string; detectedLang?: string }> {
   const model = (env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
@@ -468,7 +468,7 @@ async function translateWithGemini(
           responseMimeType: "application/json",
         },
       }),
-      signal: AbortSignal.timeout(live ? 3800 : 10000),
+      signal: AbortSignal.timeout(budget || 10000),
     });
 
     if (!res.ok) {
@@ -526,7 +526,7 @@ async function translateWithGemini(
         maxOutputTokens: 4096,
       },
     }),
-    signal: AbortSignal.timeout(live ? 3800 : 8000),
+    signal: AbortSignal.timeout(budget || 8000),
   });
 
   if (!res.ok) {
@@ -672,7 +672,7 @@ async function translateWithAzure(
   text: string,
   from: string,
   to: string,
-  live = false
+  budget = 0
 ): Promise<string> {
   const endpoint = `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
   const headers: Record<string, string> = {
@@ -686,7 +686,7 @@ async function translateWithAzure(
     method: "POST",
     headers,
     body: JSON.stringify([{ Text: text }]),
-    signal: AbortSignal.timeout(live ? 2200 : 8000),
+    signal: AbortSignal.timeout(budget || 8000),
   });
   if (!res.ok) throw new Error(`azure_http_${res.status}`);
   const data = (await res.json()) as Array<{
@@ -725,8 +725,14 @@ async function runTranslationChain(
   }
 
   const source = from === "auto" ? identify(text) : from;
+  const deadline = Date.now() + 6800;
+  let mismatch = false;
   for (const provider of chain) {
     if (provider !== "gemini" && (!source || source === to)) continue;
+    const started = Date.now();
+    const budget = live ? liveBudget(provider, deadline - started, text.length, includePronunciation) : 0;
+    if (live && !budget) continue;
+    let outcome = "error";
     try {
       if (provider === "gemini") {
         const res = await translateWithGemini(
@@ -739,9 +745,10 @@ async function runTranslationChain(
           speakerGender,
           includePronunciation,
           spokenBurmese,
-          recentTurns, live
+          recentTurns, budget
         );
         if (preservesValues(text, res.translated)) {
+          outcome = "ok";
           return { ...res, provider };
         }
       } else if (provider === "azure") {
@@ -749,24 +756,44 @@ async function runTranslationChain(
           env,
           text,
           source!,
-          to, live
+          to, budget
         );
-        if (preservesValues(text, translated)) return { translated, provider, detectedLang: source };
+        if (preservesValues(text, translated)) {
+          outcome = "ok";
+          return { translated, provider, detectedLang: source };
+        }
       } else if (provider === "sealion") {
         const translated = await bounded(translateWithSeaLion(env, text, source!, to,
           [contextInstruction(context), languageRule(to), toneInstruction(tone, speakerGender, to),
-           recentTurns.length ? "Prior turns for context only: " + JSON.stringify(recentTurns) : ""].join(" ")), live ? 1600 : 3500);
-        if (preservesValues(text, translated)) return { translated, provider, detectedLang: source };
+           recentTurns.length ? "Prior turns for context only: " + JSON.stringify(recentTurns) : ""].join(" ")), budget || 3500);
+        if (preservesValues(text, translated)) {
+          outcome = "ok";
+          return { translated, provider, detectedLang: source };
+        }
       } else {
-        const translated = await bounded(translateWithM2M100(env, text, source!, to), live ? 1200 : 2500);
-        if (preservesValues(text, translated)) return { translated, provider, detectedLang: source };
+        const translated = await bounded(translateWithM2M100(env, text, source!, to), budget || 2500);
+        if (preservesValues(text, translated)) {
+          outcome = "ok";
+          return { translated, provider, detectedLang: source };
+        }
       }
+      outcome = "rejected";
+      mismatch = true;
     } catch (err) {
-      console.error(`Translation provider ${provider} failed:`);
+      if (!live) console.error("Translation provider failed", provider);
+    } finally {
+      if (live) {
+        const elapsed = Date.now() - started;
+        if (outcome === "error" && elapsed >= budget) outcome = "timeout";
+        // Never log the transcript, pronunciation, API headers or model response.
+        if (outcome !== "ok" || Math.random() < 0.05) {
+          console.log(JSON.stringify({ provider, from, to, budget, elapsed, outcome }));
+        }
+      }
     }
   }
 
-  throw new Error("all_providers_failed");
+  throw new Error(mismatch ? "value_mismatch" : "all_providers_failed");
 }
 
 export default {
@@ -1002,7 +1029,7 @@ export default {
     );
     const preferred = env.GEMINI_API_KEY && (recentTurns.length || includePronunciation || context !== "daily" || from === "auto")
       ? "gemini" : primaryProvider(env);
-    const preferredKey = `tr:v7:${preferred}:${hash}`;
+    const preferredKey = `tr:v8:${preferred}:${hash}`;
     const shared = shareable(context, recentTurns.length);
     const edgeCache = caches.default;
     const preferredEdgeReq = new Request(`https://cache.sakar.internal/${preferredKey}`);
@@ -1090,6 +1117,9 @@ export default {
       detectedLang = result.detectedLang;
       actualProvider = result.provider;
     } catch (err) {
+      if (err instanceof Error && err.message === "value_mismatch") {
+        return jsonResponse({ error: "value_mismatch" }, 422);
+      }
       console.error("Translation chain failed:");
       return jsonResponse({ error: "upstream_failed" }, 502);
     }

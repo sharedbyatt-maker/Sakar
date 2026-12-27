@@ -35,11 +35,17 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - run: python3 -m unittest discover -s android/scripts -p 'test_signing.py'
       - run: flutter test
-      - run: python3 tool/benchmark.py --live > "$RUNNER_TEMP/live-review.csv"
+      - name: Validate five languages and both modes
+        run: |
+          python3 tool/benchmark.py --live > "$RUNNER_TEMP/live-review.csv"
+          python3 tool/voice_qa.py > "$RUNNER_TEMP/phrase-review.csv"
+          python3 tool/voice_qa.py "$RUNNER_TEMP/live-review.csv" > /dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: live-review
-          path: ${{ runner.temp }}/live-review.csv
+          path: |
+            ${{ runner.temp }}/live-review.csv
+            ${{ runner.temp }}/phrase-review.csv
 
   android-smoke:
     if: github.event_name == 'pull_request'
@@ -62,6 +68,8 @@ jobs:
       - run: flutter pub get
       - run: python3 android/scripts/prepare_offline_ai.py
       - run: flutter build apk --debug --dart-define=USE_TEST_ADS=true
+      - name: Check bundled PDF font
+        run: unzip -t build/app/outputs/flutter-apk/app-debug.apk assets/flutter_assets/assets/fonts/NotoSansMyanmar-Regular.ttf
       - uses: actions/upload-artifact@v4
         with:
           name: sakar-offline-debug
