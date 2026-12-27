@@ -25,8 +25,29 @@ final _counts = <String, String>{
     for (final entry in row.split(' ').asMap().entries) entry.value: entry.key.toString(),
   '两': '2',
 };
-final _count = RegExp(r'\b(?:zero|one(?=\s+(?:person|time|item|baht|dollar|yen|kyat|kilogram)\b)|(?<![\s\S])one(?=[.!?]?$)|two|three|four|five|six|seven|eight|nine|ten)\b|(?<!ဆယ့်)(?:သုည|တစ်|နှစ်|သုံး|လေး|ငါး|ခြောက်|ခုနစ်|ရှစ်|ကိုး|တစ်ဆယ်)(?=ခါ|ခု|ယောက်|ကြိမ်|ဦး|ဘတ်|ဒေါ်လာ|ကျပ်)|(?<!สิบ)(?<!ร้อย)(?<!พัน)(?:ศูนย์|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ)(?=ครั้ง|คน|อัน|บาท|ชิ้น|ดอลลาร์)|(?<![零一二三四五六七八九十百千万])(?:零|一|二|三|四|五|六|七|八|九|十|两)(?=人|名|个|回|次|円|元|つ|冊|枚|個)');
+final _count = RegExp(r'\b(?:zero|one(?=\s+(?:person|time|item|baht|dollar|yen|kyat|kilogram)\b)|(?<![\s\S])one(?=[.!?]?$)|two|three|four|five|six|seven|eight|nine|ten)\b|(?<!ဆယ့်)(?:သုည|တစ်|နှစ်|သုံး|လေး|ငါး|ခြောက်|ခုနစ်|ရှစ်|ကိုး|တစ်ဆယ်)(?=ခါ|ခု|ယောက်|ကြိမ်|ဦး|ဘတ်|ဒေါ်လာ|ကျပ်)|(?<!สิบ)(?<!ร้อย)(?<!พัน)(?:ศูนย์|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ)(?=ครั้ง|คน|อัน|บาท|ชิ้น|ดอลลาร์)');
 final _amount = RegExp(r'(?:@([a-z]+)@\s*)?(-?(?:\d{1,4}[:/.-]\d{1,2}[:/.-]\d{1,4}|\d{1,2}:\d{2}|\d+(?:\.\d+)?))(?:\s*@([a-z]+)@)?');
+
+String _readCount(Match match) {
+  const factors = {'十': 10, '百': 100, '千': 1000};
+  final word = match[0]!;
+  if (word.length > 16) return '@' + word + '@';
+  if (RegExp(r'^[0-9]+万$').hasMatch(word)) return word.substring(0, word.length - 1) + '0000';
+  var section = 0, total = 0, digit = 0;
+  for (final ch in word.split('')) {
+    final factor = factors[ch];
+    if (ch == '万') {
+      section += (total + digit == 0 ? 1 : total + digit) * 10000;
+      total = digit = 0;
+    } else if (factor != null) {
+      total += (digit == 0 ? 1 : digit) * factor;
+      digit = 0;
+    } else {
+      digit = digit * 10 + int.parse(_counts[ch] ?? '0');
+    }
+  }
+  return (section + total + digit).toString();
+}
 
 String _values(String input) {
   var s = input.toLowerCase().replaceAll('@', ' ')
@@ -35,22 +56,39 @@ String _values(String input) {
         return (n - (n >= 0xff10 ? 0xff10 : n >= 0x1040 ? 0x1040 : 0xe50)).toString();
       }).replaceAll(RegExp('[−－]'), '-').replaceAll('，', ',').replaceAll('．', '.').replaceAll('：', ':')
       .replaceAllMapped(RegExp(r'(\d),(?=\d{3}(?:\D|$))'), (m) => m[1]!)
+      .replaceAllMapped(RegExp(r'(?<!\d)(?:\+?\d{1,4}[ -])?\d{2,4}[ -]\d{3,4}[ -]\d{3,4}(?!\d)'), (m) => m[0]!.replaceAll(RegExp('[ -]'), ''))
+      .replaceAllMapped(RegExp(r'(\d{1,2})[時时](\d{1,2})分'), (m) => m[1]! + ':' + m[2]!.padLeft(2, '0'))
+      .replaceAllMapped(RegExp(r'(\d{4})年(\d{1,2})月(\d{1,2})日'),
+          (m) => [m[1]!, m[2]!.padLeft(2, '0'), m[3]!.padLeft(2, '0')].join('-'))
+      .replaceAllMapped(RegExp(r'(?:[0-9]+万|[零〇一二两三四五六七八九十百千万]+)(?=人|名|个|回|次|円|元|つ|冊|枚|個|日元|人民币|美元|泰铢|公斤|公里)'), _readCount)
       .replaceAllMapped(_count, (m) => _counts[m[0]] ?? m[0]!);
   for (final unit in _units.entries) {
     s = s.replaceAll(unit.value, '@' + unit.key + '@');
   }
+  s = s.replaceAllMapped(RegExp(r'-\s*(@[a-z]+@)\s*(?=\d)'), (m) => m[1]! + '-');
+  final plain = <String>[];
   final tokens = <String>[];
   for (final m in _amount.allMatches(s)) {
     final amount = m[2]!.replaceAllMapped(RegExp(r'(\.\d*?)0+$'), (m) => m[1]!)
         .replaceFirst(RegExp(r'\.$'), '');
+    if (m[1] == null && m[3] == null) {
+      plain.add(amount);
+      continue;
+    }
     tokens.add([m[1] ?? m[3] ?? '', amount,
       m[1] != null && m[3] != null && m[1] != m[3] ? m[3]! : ''].join('|'));
   }
-  return (tokens..sort()).join(';');
+  return plain.join(',') + ':' + (tokens..sort()).join(';');
 }
 
-bool preservesValues(String source, String output) =>
-    output.trim().isNotEmpty && _values(source) == _values(output);
+bool preservesValues(String source, String output) {
+  if (output.trim().isEmpty) return false;
+  final a = _values(source), b = _values(output);
+  if (a == b) return true;
+  final article = RegExp('(?:တစ်ခု|一个|一つ|หนึ่งอัน)');
+  return (a == ':' && b == '1:' && article.hasMatch(output)) ||
+      (b == ':' && a == '1:' && article.hasMatch(source));
+}
 
 String? detectSource(String text) {
   final scripts = {

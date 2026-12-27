@@ -92,6 +92,17 @@ jobs:
             --dart-define=APP_API_TOKEN="$APP_API_TOKEN" \
             --dart-define=USE_TEST_ADS="$USE_TEST_ADS"
 
+      - name: Verify release APK signature and bundled PDF font
+        run: |
+          set -euo pipefail
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          "$signer" verify --print-certs "$apk" > "$RUNNER_TEMP/apk-cert.txt"
+          grep -q 'certificate SHA-256 digest:' "$RUNNER_TEMP/apk-cert.txt"
+          if grep -qi 'Android Debug' "$RUNNER_TEMP/apk-cert.txt"; then exit 1; fi
+          unzip -t "$apk" assets/flutter_assets/assets/fonts/NotoSansMyanmar-Regular.ttf
+          sha256sum "$apk" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -116,6 +127,9 @@ jobs:
           keytool -printcert -jarfile "$bundle" > "$RUNNER_TEMP/signature.txt"
           grep -q 'SHA256:' "$RUNNER_TEMP/signature.txt"
           if grep -qi 'Android Debug' "$RUNNER_TEMP/signature.txt"; then exit 1; fi
+          apk_cert=$(awk '/Signer #1 certificate SHA-256 digest:/ {print tolower($NF);exit}' "$RUNNER_TEMP/apk-cert.txt")
+          bundle_cert=$(awk '/SHA256:/ {gsub(/:/,"",$NF);print tolower($NF);exit}' "$RUNNER_TEMP/signature.txt")
+          test "${#apk_cert}" = 64 && test "$apk_cert" = "$bundle_cert" || exit 1
           sha256sum "$bundle" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload AAB artifact
