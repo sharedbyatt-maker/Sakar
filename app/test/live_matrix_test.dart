@@ -1,0 +1,170 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sakar/core/languages.dart';
+import 'package:sakar/core/live_turn.dart';
+import 'package:sakar/core/burmese_text.dart';
+import 'package:sakar/core/translation_policy.dart';
+import 'package:sakar/data/local_db.dart';
+import 'package:sakar/data/translate_api.dart';
+import 'package:sakar/services/ad_service.dart';
+import 'package:sakar/services/offline_ai_service.dart';
+import 'package:sakar/services/voice_service.dart';
+import 'package:sakar/state/translator_controller.dart';
+
+class _Voice extends VoiceService {
+  late void Function(String, bool) result;
+  late void Function(String) fail;
+  late String mic;
+  int spoken = 0;
+  String output = '';
+  String locale = '';
+  bool broken = false;
+  @override
+  bool get isListening => false;
+  @override
+  Future<void> stopSpeaking() async {}
+  @override
+  Future<void> stopListening() async {}
+  @override
+  Future<bool> startListening({required AppLanguage language,
+      required void Function(String, bool) onResult,
+      void Function(String)? onStatus, void Function(String)? onFailure,
+      Duration pauseFor = const Duration(seconds: 2)}) async {
+    mic = language.apiCode;
+    result = onResult;
+    fail = onFailure!;
+    return true;
+  }
+
+  @override
+  Future<void> speak({required String text, required AppLanguage language,
+      double speed = 1, bool allowBurmeseIfAvailable = false,
+      bool preferDevice = false}) async {
+    spoken++;
+    output = text;
+    locale = language.apiCode;
+    if (broken) throw StateError('no voice');
+  }
+}
+
+class _Db extends LocalDb {
+  @override
+  Future<void> addHistory(HistoryItem item) async {}
+  @override
+  Future<String?> getCached(String from, String to, String text) async =>
+      throw StateError('disk busy');
+  @override
+  Future<void> putCached(String from, String to, String text, String value) async =>
+      throw StateError('disk full');
+}
+
+class _Model extends OfflineAiService {
+  final routes = <String>[];
+  String reply = '';
+  @override
+  Future<String?> translateOffline({required String text, required String from,
+      required String to}) async {
+    routes.add('$from>$to');
+    return reply;
+  }
+}
+
+void main() {
+  final groups = jsonDecode(File('assets/data/patterns.json').readAsStringSync()) as List;
+  const start = {'my':'ပြီးတော့','en':'because','th':'เพราะว่า','ja':'ので','zh-Hans':'因为'};
+  test('turn boundaries, long speech, and safety checks', () {
+    for (final value in start.values) {
+      expect(LiveTurn.incomplete(value), isTrue);
+    }
+    final long = 'စကားပြော။日本語你好😀' * 100;
+    expect(LiveTurn.speechChunks(long).join(), long);
+    expect(BurmeseText.warmBurmese('ခရီးသည်။'), 'ခရီးသည်။');
+    expect(preservesValues('฿၁,၂၃၄', '฿1,234'), isTrue);
+    expect(preservesValues('฿๑๐', '10'), isFalse);
+    expect(preservesValues('１０', '100'), isFalse);
+  });
+
+  for (final lang in AppLanguages.foreignLanguages) {
+    for (final offline in [true, false]) {
+      testWidgets('${lang.apiCode} offline=$offline 100 alternating turns in 30 simulated minutes', (tester) async {
+        SharedPreferences.setMockInitialValues({'foreign_lang': lang.apiCode, 'offline_mode_only': offline});
+        final db = _Db();
+        final voice = _Voice();
+        final model = _Model();
+        final network = <Map<String, dynamic>>[];
+        final api = TranslateApi(db, MockClient((req) async {
+          network.add(jsonDecode(req.body) as Map<String, dynamic>);
+          return http.Response.bytes(utf8.encode(jsonEncode({'translated':model.reply})), 200,
+              headers: {'content-type':'application/json; charset=utf-8'});
+        }), model);
+        final ctrl = TranslatorController(api: api, db: db, voice: voice, ads: AdService());
+        late TranslatorState current;
+        ctrl.addListener((s) => current = s);
+        await ctrl.ready;
+        await ctrl.toggleLiveMode();
+        final column = AppLanguages.foreignLanguages.indexOf(lang) + 1;
+        for (int i = 0; i < 100; i++) {
+          api.clearMemoryCache();
+          final n = i ~/ 2;
+          final group = groups[n % groups.length];
+          String phrase(int j) => (group['templates'][n % 10][j] as String)
+              .replaceAll('@', group['words'][n % 30][j] as String);
+          final my = i.isEven;
+          final src = my ? 'my' : lang.apiCode;
+          final dst = my ? lang.apiCode : 'my';
+          final words = '${phrase(my ? 0 : column)} $i.';
+          model.reply = '${phrase(my ? column : 0)} $i.';
+          expect(voice.mic, src);
+          await tester.pump(const Duration(seconds: 17));
+          final stale = voice.result;
+          if (n % 5 == 0 || n % 5 == 1) {
+            voice.fail(n % 5 == 0 ? 'no_match' : 'busy');
+            await tester.pump(const Duration(milliseconds: 300));
+            expect(voice.mic, src);
+            stale('late', true);
+          } else if (n % 5 == 2) {
+            voice.result(start[src]!, true);
+            await tester.pump();
+            expect(ctrl.phase, TurnPhase.continuing);
+            expect(voice.mic, src);
+          }
+          voice.broken = n % 5 == 3;
+          voice.result(words, false);
+          voice.result(words, true);
+          voice.result('duplicate', true);
+          await tester.pump();
+          expect(voice.spoken, i + 1, reason: current.errorMessage);
+          expect(voice.locale, dst);
+          expect(voice.output, dst == 'my' ? BurmeseText.normalizeMyanmar(model.reply) : model.reply);
+          final turn = current.liveTranscript.last;
+          expect(turn.sourceText, n % 5 == 2 ? LiveTurn.join(start[src]!, words, src) : words);
+          expect(turn.canShare, !offline);
+          if (offline) {
+            expect(model.routes.last, '$src>$dst');
+            expect(network, isEmpty);
+          } else {
+            expect(network.last['live'], true);
+            expect(network.last['from'], src);
+            expect(network.last['to'], dst);
+            expect((network.last['recentTurns'] as List? ?? []).length, i < 3 ? i : 3);
+            expect(model.routes, isEmpty);
+          }
+          await tester.pump(Duration(milliseconds: n % 5 < 2 ? 700 : 1000));
+          expect(voice.mic, dst);
+          expect(current.liveModeActive, isTrue);
+        }
+        expect(current.liveTranscript.length, 40);
+        voice.fail('busy');
+        await ctrl.stopLiveMode();
+        await tester.pump(const Duration(seconds: 2));
+        expect(ctrl.phase, TurnPhase.idle);
+        expect(current.activeMic, ActiveMic.none);
+        ctrl.dispose();
+      });
+    }
+  }
+}

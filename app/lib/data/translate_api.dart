@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -91,6 +92,23 @@ class TranslateApi {
     _memoryCache[key] = translated;
     if (_memoryCache.length > _maxMemoryEntries) {
       _memoryCache.remove(_memoryCache.keys.first);
+    }
+  }
+
+  Future<String?> _readCache(String from, String to, String text) async {
+    try {
+      return await _db.getCached(from, to, text).timeout(const Duration(milliseconds: 250));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeCache(String from, String to, String text, String result) async {
+    if (privateMode) return;
+    try {
+      await _db.putCached(from, to, text, result);
+    } catch (_) {
+      // A full disk must not interrupt a live conversation.
     }
   }
 
@@ -212,7 +230,7 @@ class TranslateApi {
     // 3. L2 Local SQLite cache (0 network, $0 quota)
     final skipLocal = privateMode || context == 'medical';
     final cacheable = !forceOffline && context != 'medical' && recentTurns.isEmpty;
-    final localHit = cacheable ? await _db.getCached(dbFromKey, to, cleaned) : null;
+    final localHit = cacheable ? await _readCache(dbFromKey, to, cleaned) : null;
     if (localHit != null && localHit.isNotEmpty) {
       _rememberInMemory(key, localHit);
       return _decodeCached(localHit);
@@ -319,7 +337,7 @@ class TranslateApi {
         if (detectedLang != null && detectedLang.isNotEmpty) 'd': detectedLang,
       });
       _rememberInMemory(key, encoded);
-      await _db.putCached(dbFromKey, to, cleaned, encoded);
+      unawaited(_writeCache(dbFromKey, to, cleaned, encoded));
     }
     return TranslateResult(
       text: translated,
@@ -365,7 +383,7 @@ class TranslateApi {
           fromOfflineAi: true,
         );
       }
-      final localHit = await _db.getCached(offlineDbKey, to, cleaned);
+      final localHit = await _readCache(offlineDbKey, to, cleaned);
       if (localHit != null && localHit.isNotEmpty) {
         _rememberInMemory(offlineMemKey, localHit);
         final cached = _decodeCached(localHit);
@@ -399,7 +417,7 @@ class TranslateApi {
     }
     final encoded = jsonEncode({'t': out});
     _rememberInMemory(offlineMemKey, encoded);
-    await _db.putCached(offlineDbKey, to, cleaned, encoded);
+    unawaited(_writeCache(offlineDbKey, to, cleaned, encoded));
     return TranslateResult(
       text: out,
       detectedLang: src,

@@ -167,6 +167,7 @@ class OfflineAiService {
   }
 
   Future<bool> startBurmeseAsr({
+    void Function()? onSpeech,
     required void Function(String text, bool isFinal) onResult,
     void Function(String message)? onError,
   }) async {
@@ -177,7 +178,9 @@ class OfflineAiService {
     _asrSub = events.listen((ev) {
       if (id != _asrId || ev['id'] != id) return;
       final type = ev['type'];
-      if (type == 'asrPartial') {
+      if (type == 'asrSpeech') {
+        onSpeech?.call();
+      } else if (type == 'asrPartial') {
         onResult(ev['text']?.toString() ?? '', false);
       } else if (type == 'asrFinal') {
         _asrSub?.cancel();

@@ -71,6 +71,7 @@ internal class SakarOfflinePlugin(private val activity: Activity) :
 
     private fun beginAsr(id: Int) {
         asr.start(
+            onSpeech = { emit(mapOf("id" to id, "type" to "asrSpeech")) },
             onPartial = { text ->
                 emit(mapOf("id" to id, "type" to "asrPartial", "text" to text))
             },

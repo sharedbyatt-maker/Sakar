@@ -2,6 +2,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 
+
+test('live fallback translates in all eight directions with correct target and numbers', async () => {
+  for (const [language, phrase] of Object.entries({en:'Hello', th:'สวัสดี', ja:'こんにちは', 'zh-Hans':'你好'})) {
+    for (const reverse of [false,true]) {
+      const {env,send} = fixture();
+      const [from,to] = reverse ? [language,'my'] : ['my',language];
+      const target = (reverse ? 'မင်္ဂလာပါ' : phrase) + ' 45';
+      let route;
+      env.AI.run = async (model, args) => {
+        if (!model.includes('m2m100')) return {response:'wrong 99'};
+        route = [args.source_lang,args.target_lang];
+        return {translated_text:target};
+      };
+      const res = await send({from,to,text:(reverse ? phrase : 'မင်္ဂလာပါ')+' 45',live:true});
+      assert.equal((await res.json()).translated,target);
+      assert.deepEqual(route,[from,to].map(x=>x==='zh-Hans'?'zh':x));
+    }
+  }
+});
 registerHooks({resolve(specifier, context, next) {
   if (['./quota','./policy','./burmese'].includes(specifier)) specifier += '.ts';
   return next(specifier, context);

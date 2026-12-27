@@ -84,6 +84,7 @@ internal class FreococoAsr(context: Context) {
     }
 
     fun start(
+        onSpeech: () -> Unit,
         onPartial: (String) -> Unit,
         onFinal: (String) -> Unit,
         onError: (String) -> Unit,
@@ -106,6 +107,7 @@ internal class FreococoAsr(context: Context) {
         worker.execute {
             try {
                 captureAndDecode(
+                    onSpeech = { if (!cancelled) main.post { onSpeech() } },
                     onPartial = { text ->
                         if (!cancelled) main.post { onPartial(text) }
                     },
@@ -195,6 +197,7 @@ internal class FreococoAsr(context: Context) {
     }
 
     private fun captureAndDecode(
+        onSpeech: () -> Unit,
         onPartial: (String) -> Unit,
         onFinal: (String) -> Unit,
     ) {
@@ -306,6 +309,7 @@ internal class FreococoAsr(context: Context) {
                     activeRun = if (active) activeRun + frame else 0
                     val confirm = if (vadHealthy) 2 * frame else rate / 25
                     if (activeRun >= confirm) {
+                        if (voicedSamples == 0) onSpeech()
                         voicedSamples += if (activeRun == confirm) activeRun else frame
                         lastVoiceSample = analyzed
                     }

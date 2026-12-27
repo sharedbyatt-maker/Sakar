@@ -114,15 +114,18 @@ class VoiceService {
         if (_hasOfflineBurmeseAsr) {
           _offlineAsrListening = true;
           final started = await ai.startBurmeseAsr(
+            onSpeech: () {
+              if (epoch == _listenEpoch) onStatus?.call('speech');
+            },
             onResult: (words, isFinal) {
               if (epoch != _listenEpoch) return;
               if (isFinal) _offlineAsrListening = false;
               onResult(words, isFinal);
             },
-            onError: (_) {
+            onError: (message) {
               if (epoch != _listenEpoch) return;
               _offlineAsrListening = false;
-              onFailure?.call('recognition');
+              onFailure?.call(message.contains('ခွင့်') ? 'permission' : 'recognition');
             },
           );
           if (epoch != _listenEpoch) return false;
