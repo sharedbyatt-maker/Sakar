@@ -10,7 +10,8 @@ internal fun writeTranscriptPdf(text: String, out: OutputStream) {
     val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 13f }
     val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, 515)
         .setLineSpacing(4f, 1f).build()
-    PdfDocument().use { pdf ->
+    val pdf = PdfDocument()
+    try {
         var first = 0
         var pageNumber = 1
         while (first < layout.lineCount) {
@@ -28,5 +29,7 @@ internal fun writeTranscriptPdf(text: String, out: OutputStream) {
             first = next
         }
         pdf.writeTo(out)
+    } finally {
+        pdf.close()
     }
 }

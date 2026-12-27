@@ -956,7 +956,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                 ],
               ],
             ),
-          IconButton(onPressed: ctrl.clearTranscript, tooltip: 'ရှင်းရန်',
+          IconButton(onPressed: () {
+            ctrl.stopLiveMode();
+            ctrl.clearTranscript();
+          }, tooltip: 'ရှင်းရန်',
             icon: const Icon(Icons.clear_all)),
         ]),
         if (state.isTranslating)

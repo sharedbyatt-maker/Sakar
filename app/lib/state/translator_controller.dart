@@ -24,6 +24,7 @@ enum TranslateContext {
 }
 
 class ConversationTurn {
+  final bool canShare;
   final bool isFromMyanmar;
   final String sourceText;
   final String translatedText;
@@ -32,6 +33,7 @@ class ConversationTurn {
   final DateTime timestamp;
 
   const ConversationTurn({
+    this.canShare = false,
     required this.isFromMyanmar,
     required this.sourceText,
     required this.translatedText,
@@ -487,6 +489,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     try {
       final recent = state.liveTranscript
           .skip(state.liveTranscript.length > 3 ? state.liveTranscript.length - 3 : 0)
+          .where((t) => t.canShare)
           .map((t) => {'source': t.sourceText, 'translated': t.translatedText})
           .toList();
 
@@ -505,6 +508,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
 
       if (!_current(id)) return;
       final turn = ConversationTurn(
+        canShare: state.liveModeActive && !result.fromOfflineAi &&
+            result.engine != 'Dictionary' && !voice.offlineOnly,
         isFromMyanmar: fromMyanmar,
         sourceText: trimmed,
         translatedText: result.text,
