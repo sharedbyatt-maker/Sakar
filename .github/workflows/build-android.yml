@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/verify-android-signing-a51da8d']
     paths:
       - "app/**"
       - ".github/workflows/build-android.yml"
@@ -28,6 +28,14 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Configure Android Release Signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: python3 android/scripts/configure_signing.py
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -41,28 +49,6 @@ jobs:
 
       - name: Prepare Offline AI assets (Freococo ASR, Nara G2P, Translator JNI)
         run: python3 android/scripts/prepare_offline_ai.py
-
-      - name: Configure Android Release Signing
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
-            cat > android/key.properties <<EOF
-          storePassword=$ANDROID_KEYSTORE_PASSWORD
-          keyPassword=$ANDROID_KEY_PASSWORD
-          keyAlias=$ANDROID_KEY_ALIAS
-          storeFile=upload-keystore.jks
-          EOF
-            echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
-            echo "Release keystore configured."
-          else
-            echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
-            echo "::notice::Release keystore secrets not set yet — building debug-signed APK only (AAB skipped)."
-          fi
 
       - name: Build Android APK
         env:
@@ -79,6 +65,7 @@ jobs:
             --dart-define=USE_TEST_ADS="$USE_TEST_ADS"
 
       - name: Upload APK artifact
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: sakar-android-apk
@@ -86,7 +73,6 @@ jobs:
           retention-days: 14
 
       - name: Build Play Store AAB
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
         env:
           APP_API_TOKEN: ${{ secrets.APP_API_TOKEN }}
         run: |
@@ -96,7 +82,6 @@ jobs:
             --dart-define=USE_TEST_ADS=false
 
       - name: Verify upload signature and record bundle checksum
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
         run: |
           set -euo pipefail
           bundle=build/app/outputs/bundle/release/app-release.aab
@@ -107,9 +92,13 @@ jobs:
           sha256sum "$bundle" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload AAB artifact
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: sakar-playstore-aab
           path: app/build/app/outputs/bundle/release/app-release.aab
           retention-days: 30
+
+      - name: Remove temporary signing files
+        if: always()
+        run: rm -f -- android/key.properties "$RUNNER_TEMP/sakar-upload.jks"
