@@ -538,15 +538,17 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         liveTranscript: updatedTranscript,
       );
 
-      if (!api.privateMode && state.contextMode != TranslateContext.medical) await db.addHistory(
-        HistoryItem(
-          sourceLang: result.detectedLang ?? (fromMyanmar ? 'my' : state.foreignLang.apiCode),
-          targetLang: dst.apiCode,
-          sourceText: trimmed,
-          translatedText: result.text,
-          createdAt: DateTime.now().millisecondsSinceEpoch,
-        ),
-      );
+      if (!api.privateMode && state.contextMode != TranslateContext.medical) {
+        await db.addHistory(
+          HistoryItem(
+            sourceLang: result.detectedLang ?? (fromMyanmar ? 'my' : state.foreignLang.apiCode),
+            targetLang: dst.apiCode,
+            sourceText: trimmed,
+            translatedText: result.text,
+            createdAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+      }
 
       if (!_current(id)) return;
       // Speak output and wait for completion before Ping-Pong switches mic.

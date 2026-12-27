@@ -907,8 +907,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(action == 'copy' ? 'ကူးပြီးပါပြီ' : 'သိမ်းပြီးပါပြီ')));
     } on PlatformException {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('သိမ်းမရပါ။ ထပ်စမ်းပါ။')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('သိမ်းမရပါ။ ထပ်စမ်းပါ။')));
+      }
     }
   }
 
