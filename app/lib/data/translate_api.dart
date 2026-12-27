@@ -139,13 +139,13 @@ class TranslateApi {
     }
 
     final exact = dictionary['term:$from:$to:$cleaned'];
-    if (exact != null && exact.isNotEmpty) {
+    if (exact != null && exact.isNotEmpty && preservesValues(cleaned, exact)) {
       return TranslateResult(text: exact, fromCache: false, engine: 'Dictionary');
     }
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
     final spFlag = (to == 'my' && !spokenBurmese) ? 'w1' : 's1';
     final key = _cacheKey(
-      'v4:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag',
+      'v5:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag',
       to,
       cleaned,
     );
@@ -225,7 +225,7 @@ class TranslateApi {
   }) async {
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
     final spFlag = (to == 'my' && !spokenBurmese) ? 'w1' : 's1';
-    final dbFromKey = 'v4:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag';
+    final dbFromKey = 'v5:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag';
 
     // 3. L2 Local SQLite cache (0 network, $0 quota)
     final skipLocal = privateMode || context == 'medical';
@@ -289,10 +289,14 @@ class TranslateApi {
       );
     }
 
-    if ([429, 502, 503, 504].contains(response.statusCode)) {
+    if ([429, 502, 503, 504].contains(response.statusCode) ||
+        (response.statusCode == 422 && response.body.contains('value_mismatch'))) {
       final fallback = await _tryOfflineTranslate(skipLocal: skipLocal,cleaned: cleaned, from: from,
         to: to, spokenBurmese: spokenBurmese, spFlag: spFlag);
       if (fallback != null) return fallback;
+    }
+    if (response.statusCode == 422) {
+      throw const TranslateException('ဂဏန်း၊ အချိန် သို့မဟုတ် ငွေပမာဏ မကိုက်ညီပါ။ မူရင်းကို စစ်ပြီး ပြန်ပြောပါ။');
     }
     if (response.statusCode == 400 || response.statusCode == 413) {
       throw const TranslateException(
@@ -368,7 +372,7 @@ class TranslateApi {
     }
     // Keep offline translations in a separate cache namespace so they never overwrite
     // online Gemini results (which include pronunciation, context, and tone).
-    final offlineDbKey = 'offline:v3:$src:$spFlag';
+    final offlineDbKey = 'offline:v4:$src:$spFlag';
     final offlineMemKey = _cacheKey(offlineDbKey, to, cleaned);
 
     if (!skipLocal && !privateMode) {

@@ -1,14 +1,45 @@
-export function preservesValues(source: string, output: string) {
-  const values = (s: string) => s.normalize("NFKC")
-    .replace(/[၀-၉๐-๙]/g, c => String(c.charCodeAt(0) - (c >= '၀' ? 0x1040 : 0xe50)))
+// Mirror app/lib/core/translation_policy.dart. Both use the same regression corpus.
+// Keep units attached to amounts even if the target language changes word order.
+const unitAliases: [string, RegExp][] = [
+  ["thb", /(?<![a-z@])(?:฿|thb|baht|ဘတ်|บาท|バーツ|泰铢)(?![a-z@])/g],
+  ["mmk", /(?<![a-z@])(?:mmk|kyats?|ကျပ်|チャット|缅币|จ๊าต)(?![a-z@])/g],
+  ["usd", /(?<![a-z@])(?:us\$|usd|us dollars?|အမေရိကန်ဒေါ်လာ|ดอลลาร์สหรัฐ|米ドル|美元)(?![a-z@])/g],
+  ["dollar", /(?<![a-z@])(?:\$|dollars?|ဒေါ်လာ|ดอลลาร์|ドル)(?![a-z@])/g],
+  ["jpy", /(?<![a-z@])(?:jpy|yen|ယန်း|เยน|円|日元)(?![a-z@])/g],
+  ["cny", /(?<![a-z@])(?:cny|rmb|yuan|ယွမ်|หยวน|元|人民币)(?![a-z@])/g],
+  ["ambiguous", /(?<![a-z@])(?:¥|￥)(?![a-z@])/g],
+  ["eur", /(?<![a-z@])(?:€|euros?|eur|ယူရို|ยูโร|ユーロ|欧元)(?![a-z@])/g],
+  ["gbp", /(?<![a-z@])(?:£|gbp|pounds?|ပေါင်စတာလင်|ปอนด์|ポンド|英镑)(?![a-z@])/g],
+  ["kg", /(?<![a-z@])(?:kg|kilograms?|ကီလိုဂရမ်|กิโลกรัม|公斤|キログラム)(?![a-z@])/g],
+  ["km", /(?<![a-z@])(?:km|kilomet(?:er|re)s?|ကီလိုမီတာ|กิโลเมตร|公里|キロメートル)(?![a-z@])/g],
+  ["percent", /(?<![a-z@])(?:%|％|percent|ရာခိုင်နှုန်း|เปอร์เซ็นต์|パーセント)(?![a-z@])/g],
+];
+const counts = [
+  "zero one two three four five six seven eight nine ten",
+  "သုည တစ် နှစ် သုံး လေး ငါး ခြောက် ခုနစ် ရှစ် ကိုး တစ်ဆယ်",
+  "ศูนย์ หนึ่ง สอง สาม สี่ ห้า หก เจ็ด แปด เก้า สิบ",
+  "零 一 二 三 四 五 六 七 八 九 十",
+].flatMap(row => row.split(" ").map((word, i) => [word, String(i)] as const));
+const countMap = new Map<string,string>([...counts, ["两","2"]]);
+
+function values(input: string): string {
+  let s = input.toLowerCase().replace(/@/g," ")
+    .replace(/[၀-၉๐-๙０-９]/g, c => String(c.charCodeAt(0) -
+      (c >= "０" ? 0xff10 : c >= "၀" ? 0x1040 : 0xe50)))
+    .replace(/[−－]/g,"-").replace(/，/g,",").replace(/．/g,".").replace(/：/g,":")
     .replace(/(\d),(?=\d{3}(?:\D|$))/g, "$1")
-    .match(/[-−]?\d+(?:\.\d+)?/g)?.map(x => x.replace("−","-")).sort() ?? [];
-  const expected = values(source);
-  if (expected.length && expected.join("|") !== values(output).join("|")) return false;
-  for (const currency of ["$", "€", "£", "฿", "¥"]) {
-    if (source.includes(currency) && !output.includes(currency)) return false;
+    .replace(/\b(?:zero|one(?=\s+(?:person|time|item|baht|dollar|yen|kyat|kilogram)\b)|(?<![\s\S])one(?=[.!?]?$)|two|three|four|five|six|seven|eight|nine|ten)\b|(?<!ဆယ့်)(?:သုည|တစ်|နှစ်|သုံး|လေး|ငါး|ခြောက်|ခုနစ်|ရှစ်|ကိုး|တစ်ဆယ်)(?=ခါ|ခု|ယောက်|ကြိမ်|ဦး|ဘတ်|ဒေါ်လာ|ကျပ်)|(?<!สิบ)(?<!ร้อย)(?<!พัน)(?:ศูนย์|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ)(?=ครั้ง|คน|อัน|บาท|ชิ้น|ดอลลาร์)|(?<![零一二三四五六七八九十百千万])(?:零|一|二|三|四|五|六|七|八|九|十|两)(?=人|名|个|回|次|円|元|つ|冊|枚|個)/g, word => countMap.get(word) ?? word);
+  for (const [name, re] of unitAliases) s = s.replace(re, "@" + name + "@");
+  const tokens: string[] = [];
+  for (const m of s.matchAll(/(?:@([a-z]+)@\s*)?(-?(?:\d{1,4}[:\/.-]\d{1,2}[:\/.-]\d{1,4}|\d{1,2}:\d{2}|\d+(?:\.\d+)?))(?:\s*@([a-z]+)@)?/g)) {
+    const amount = m[2].replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+    tokens.push([m[1] || m[3] || "", amount, m[1] && m[3] && m[1] !== m[3] ? m[3] : ""].join("|"));
   }
-  return output.trim().length > 0;
+  return tokens.sort().join(";");
+}
+
+export function preservesValues(source: string, output: string) {
+  return output.trim().length > 0 && values(source) === values(output);
 }
 
 export function checkCompletion(candidate?: {finishReason?: string}) {
@@ -29,6 +60,15 @@ export function identify(text: string): string | undefined {
   const hits = Object.keys(patterns).filter(k => patterns[k].test(text));
   const unique = hits.filter(k => k !== "zh-Hans" || !hits.includes("ja"));
   return unique.length === 1 ? unique[0] : undefined;
+}
+
+// Leave time for the Worker proxy, app transport and the last fallback.
+export function liveBudget(provider: string, remaining: number, chars: number, phonetics: boolean) {
+  if (remaining < 400) return 0;
+  if (provider === "m2m100") return Math.min(remaining, 2500);
+  if (provider === "sealion") return remaining < 2800 ? 0 : Math.min(3500, remaining - 1200);
+  const primary = provider === "azure" ? 2600 : chars > 140 || phonetics ? 5400 : chars > 45 ? 4200 : 3200;
+  return Math.max(0, Math.min(primary, remaining - 1200));
 }
 
 export async function bounded<T>(task: Promise<T>, ms: number): Promise<T> {
