@@ -127,9 +127,28 @@ jobs:
           keytool -printcert -jarfile "$bundle" > "$RUNNER_TEMP/signature.txt"
           grep -q 'SHA256:' "$RUNNER_TEMP/signature.txt"
           if grep -qi 'Android Debug' "$RUNNER_TEMP/signature.txt"; then exit 1; fi
-          apk_cert=$(awk '/Signer #1 certificate SHA-256 digest:/ {print tolower($NF);exit}' "$RUNNER_TEMP/apk-cert.txt")
-          bundle_cert=$(awk '/SHA256:/ {gsub(/:/,"",$NF);print tolower($NF);exit}' "$RUNNER_TEMP/signature.txt")
-          test "${#apk_cert}" = 64 && test "$apk_cert" = "$bundle_cert" || exit 1
+          python3 - "$RUNNER_TEMP/apk-cert.txt" "$RUNNER_TEMP/signature.txt" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          def digest(path, label, kind):
+              for line in Path(path).read_text().splitlines():
+                  match = re.search(label, line, re.I)
+                  if match:
+                      value = line[match.end():]
+                      value = re.sub(r"[:\s]", "", value).lower()
+                      if re.fullmatch(r"[0-9a-f]{64}", value):
+                          return value
+                      break
+              sys.exit(f"::error::Cannot read {kind} signer SHA-256")
+
+          apk = digest(sys.argv[1], r"^\s*Signer\b.*?certificate SHA-256 digest:", "APK")
+          bundle = digest(sys.argv[2], r"^\s*SHA-?256:", "AAB")
+          if apk != bundle:
+              sys.exit("::error::APK and AAB signer certificates differ")
+          print("APK and AAB signer certificates match")
+          PY
           sha256sum "$bundle" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload AAB artifact
@@ -142,3 +161,4 @@ jobs:
       - name: Remove temporary signing files
         if: always()
         run: rm -f -- android/key.properties "$RUNNER_TEMP/sakar-upload.jks"
+
