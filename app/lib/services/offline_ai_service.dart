@@ -83,6 +83,7 @@ class OfflineAiService {
   static const MethodChannel _method = MethodChannel('sakar/offline_ai');
   static const EventChannel _events = EventChannel('sakar/offline_ai_events');
 
+  int _asrId = 0;
   StreamSubscription<dynamic>? _asrSub;
   Stream<Map<String, dynamic>>? _broadcast;
 
@@ -170,8 +171,11 @@ class OfflineAiService {
     void Function(String message)? onError,
   }) async {
     if (!isSupported) return false;
+    final id = ++_asrId;
     await _asrSub?.cancel();
+    if (id != _asrId) return false;
     _asrSub = events.listen((ev) {
+      if (id != _asrId || ev['id'] != id) return;
       final type = ev['type'];
       if (type == 'asrPartial') {
         onResult(ev['text']?.toString() ?? '', false);
@@ -187,13 +191,15 @@ class OfflineAiService {
       }
     });
     try {
-      final ok = await _method.invokeMethod<bool>('startBurmeseAsr') ?? false;
+      final ok = await _method.invokeMethod<bool>('startBurmeseAsr', {'id': id}) ?? false;
+      if (id != _asrId) return false;
       if (!ok) {
         await _asrSub?.cancel();
         _asrSub = null;
       }
       return ok;
     } catch (_) {
+      if (id != _asrId) return false;
       await _asrSub?.cancel();
       _asrSub = null;
       return false;
@@ -208,6 +214,7 @@ class OfflineAiService {
   }
 
   Future<void> cancelBurmeseAsr() async {
+    _asrId++;
     await _asrSub?.cancel();
     _asrSub = null;
     if (!isSupported) return;

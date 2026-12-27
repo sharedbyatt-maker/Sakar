@@ -667,7 +667,11 @@ async function translateWithM2M100(
   return result?.translated_text?.trim() ?? "";
 }
 
-${dummy},
+async function translateWithAzure(
+  env: Env,
+  text: string,
+  from: string,
+  to: string,
   live = false
 ): Promise<string> {
   const endpoint = `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;

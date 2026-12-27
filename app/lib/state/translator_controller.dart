@@ -635,7 +635,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         phase = TurnPhase.speaking;
         try {
           await voice.speak(text: result.text, language: dst, speed: state.ttsSpeed,
-            allowBurmeseIfAvailable: !fromMyanmar);
+            preferDevice: result.fromOfflineAi, allowBurmeseIfAvailable: !fromMyanmar);
         } catch (_) {
           if (!_current(id)) return;
           await voice.stopSpeaking();
@@ -677,9 +677,21 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     }
   }
 
+  Future<void> _playManual({required String text, required AppLanguage language,
+      required double speed, bool allowBurmeseIfAvailable = false}) async {
+    if (state.liveModeActive || voice.isListening) await stopLiveMode();
+    final id = _session;
+    try {
+      await voice.speak(text: text, language: language, speed: speed,
+          allowBurmeseIfAvailable: allowBurmeseIfAvailable);
+    } catch (_) {
+      if (_current(id)) state = state.copyWith(errorMessage: 'အသံမဖတ်နိုင်ပါ။ ဘာသာစကားအသံကို စစ်ပါ။');
+    }
+  }
+
   Future<void> speakForeign({double? overrideSpeed}) async {
     if (state.foreignText.trim().isEmpty) return;
-    await voice.speak(
+    await _playManual(
       text: state.foreignText,
       language: state.foreignLang,
       speed: overrideSpeed ?? state.ttsSpeed,
@@ -688,7 +700,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
 
   Future<void> speakMyanmar({double? overrideSpeed}) async {
     if (state.myanmarText.trim().isEmpty) return;
-    await voice.speak(
+    await _playManual(
       text: state.myanmarText,
       language: AppLanguages.myanmar,
       speed: overrideSpeed ?? state.ttsSpeed,
@@ -701,7 +713,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     AppLanguage lang, {
     double? overrideSpeed,
   }) async {
-    await voice.speak(
+    await _playManual(
       text: text,
       language: lang,
       speed: overrideSpeed ?? state.ttsSpeed,

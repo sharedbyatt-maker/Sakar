@@ -1,15 +1,18 @@
 package com.sakar.sakar
 
 import com.sakar.sakar.offline.SakarOfflinePlugin
+import com.sakar.sakar.offline.LocalSpeech
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
     private var export: Triple<String, String, io.flutter.plugin.common.MethodChannel.Result>? = null
+    private var localSpeech: LocalSpeech? = null
     private var offlinePlugin: SakarOfflinePlugin? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        localSpeech = LocalSpeech(this, flutterEngine.dartExecutor.binaryMessenger)
         io.flutter.plugin.common.MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sakar/export")
             .setMethodCallHandler { call, result ->
                 val text = call.arguments as? String
@@ -74,6 +77,10 @@ class MainActivity : FlutterActivity() {
         permissions: Array<out String>,
         grantResults: IntArray,
     ) {
+        if (requestCode == 5821) {
+            localSpeech?.permissionResult(grantResults.firstOrNull() == 0)
+            return
+        }
         if (offlinePlugin?.onRequestPermissionsResult(requestCode, grantResults) == true) {
             return
         }
@@ -86,6 +93,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        localSpeech?.dispose()
         offlinePlugin?.dispose()
         offlinePlugin = null
         super.onDestroy()
