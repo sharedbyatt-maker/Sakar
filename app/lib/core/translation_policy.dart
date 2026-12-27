@@ -25,14 +25,13 @@ final _counts = <String, String>{
     for (final entry in row.split(' ').asMap().entries) entry.value: entry.key.toString(),
   '两': '2',
 };
-final _count = RegExp(r'\b(?:zero|one(?=\s+(?:person|time|item|baht|dollar|yen|kyat|kilogram)\b)|(?<![\s\S])one(?=[.!?]?$)|two|three|four|five|six|seven|eight|nine|ten)\b|(?<!ဆယ့်)(?:သုည|တစ်|နှစ်|သုံး|လေး|ငါး|ခြောက်|ခုနစ်|ရှစ်|ကိုး|တစ်ဆယ်)(?=ခါ|ခု|ယောက်|ကြိမ်|ဦး|ဘတ်|ဒေါ်လာ|ကျပ်)|(?<!สิบ)(?<!ร้อย)(?<!พัน)(?:ศูนย์|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ)(?=ครั้ง|คน|อัน|บาท|ชิ้น|ดอลลาร์)');
+final _count = RegExp(r'\b(?:zero|one(?=\s+(?:hundred|thousand|million|person|time|item|baht|dollar|yen|kyat|kilogram)\b)|(?<![\s\S])one(?=[.!?]?$)|two|three|four|five|six|seven|eight|nine|ten)\b|(?<!ဆယ့်)(?:သုည|တစ်|နှစ်|သုံး|လေး|ငါး|ခြောက်|ခုနစ်|ရှစ်|ကိုး|တစ်ဆယ်)(?=ရာ(?!ခိုင်)|ထောင်|သောင်း|သိန်း|သန်း|ခါ|ခု|ယောက်|ကြိမ်|ဦး|ဘတ်|ဒေါ်လာ|ကျပ်)|(?<!สิบ)(?<!ร้อย)(?<!พัน)(?:ศูนย์|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ)(?=ร้อย|พัน|หมื่น|แสน|ล้าน|ครั้ง|คน|อัน|บาท|ชิ้น|ดอลลาร์)');
 final _amount = RegExp(r'(?:@([a-z]+)@\s*)?(-?(?:\d{1,4}[:/.-]\d{1,2}[:/.-]\d{1,4}|\d{1,2}:\d{2}|\d+(?:\.\d+)?))(?:\s*@([a-z]+)@)?');
 
 String _readCount(Match match) {
   const factors = {'十': 10, '百': 100, '千': 1000};
   final word = match[0]!;
-  if (word.length > 16) return '@' + word + '@';
-  if (RegExp(r'^[0-9]+万$').hasMatch(word)) return word.substring(0, word.length - 1) + '0000';
+  if (word.length > 15) return word.codeUnits.join(' ');
   var section = 0, total = 0, digit = 0;
   for (final ch in word.split('')) {
     final factor = factors[ch];
@@ -57,15 +56,23 @@ String _values(String input) {
       }).replaceAll(RegExp('[−－]'), '-').replaceAll('，', ',').replaceAll('．', '.').replaceAll('：', ':')
       .replaceAllMapped(RegExp(r'(\d),(?=\d{3}(?:\D|$))'), (m) => m[1]!)
       .replaceAllMapped(RegExp(r'(?<!\d)(?:\+?\d{1,4}[ -])?\d{2,4}[ -]\d{3,4}[ -]\d{3,4}(?!\d)'), (m) => m[0]!.replaceAll(RegExp('[ -]'), ''))
-      .replaceAllMapped(RegExp(r'(\d{1,2})[時时](\d{1,2})分'), (m) => m[1]! + ':' + m[2]!.padLeft(2, '0'))
+      .replaceAllMapped(RegExp(r'(\d{1,2})[時时](\d{1,2})分'), (m) => "${m[1]}:${m[2]!.padLeft(2, '0')}")
       .replaceAllMapped(RegExp(r'(\d{4})年(\d{1,2})月(\d{1,2})日'),
           (m) => [m[1]!, m[2]!.padLeft(2, '0'), m[3]!.padLeft(2, '0')].join('-'))
-      .replaceAllMapped(RegExp(r'(?:[0-9]+万|[零〇一二两三四五六七八九十百千万]+)(?=人|名|个|回|次|円|元|つ|冊|枚|個|日元|人民币|美元|泰铢|公斤|公里)'), _readCount)
+      .replaceAllMapped(RegExp(r'(?<![\d.零〇一二两三四五六七八九十百千万])[零〇一二两三四五六七八九十百千万]+(?=人|名|个|回|次|円|元|つ|冊|枚|個|日元|人民币|美元|泰铢|公斤|公里)'), _readCount)
       .replaceAllMapped(_count, (m) => _counts[m[0]] ?? m[0]!);
+  const places = {'hundred':2,'thousand':3,'million':6,'ရာ':2,'ထောင်':3,'သောင်း':4,'သိန်း':5,'သန်း':6,'ร้อย':2,'พัน':3,'หมื่น':4,'แสน':5,'ล้าน':6,'万':4};
+  s = s.replaceAllMapped(RegExp(r'(?<![\d.])(\d+)(?:\.(\d+))?\s*(hundred\b|thousand\b|million\b|ရာ(?!ခိုင်)|ထောင်|သောင်း|သိန်း|သန်း|ร้อย|พัน|หมื่น|แสน|ล้าน|万)'), (m) {
+    final n = places[m[3]]!;
+    final digits = "${m[1]}${(m[2] ?? '').padRight(n, '0')}";
+    final point = m[1]!.length + n;
+    final whole = digits.substring(0, point).replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    return digits.length > point ? '$whole.${digits.substring(point)}' : whole;
+  });
   for (final unit in _units.entries) {
-    s = s.replaceAll(unit.value, '@' + unit.key + '@');
+    s = s.replaceAll(unit.value, '@${unit.key}@');
   }
-  s = s.replaceAllMapped(RegExp(r'-\s*(@[a-z]+@)\s*(?=\d)'), (m) => m[1]! + '-');
+  s = s.replaceAllMapped(RegExp(r'-\s*(@[a-z]+@)\s*(?=\d)'), (m) => '${m[1]}-');
   final plain = <String>[];
   final tokens = <String>[];
   for (final m in _amount.allMatches(s)) {
@@ -78,7 +85,7 @@ String _values(String input) {
     tokens.add([m[1] ?? m[3] ?? '', amount,
       m[1] != null && m[3] != null && m[1] != m[3] ? m[3]! : ''].join('|'));
   }
-  return plain.join(',') + ':' + (tokens..sort()).join(';');
+  return "${plain.join(',')}:${(tokens..sort()).join(';')}";
 }
 
 bool preservesValues(String source, String output) {
