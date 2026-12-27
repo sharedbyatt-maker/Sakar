@@ -50,6 +50,34 @@ jobs:
       - name: Prepare Offline AI assets (Freococo ASR, Nara G2P, Translator JNI)
         run: python3 android/scripts/prepare_offline_ai.py
 
+      - name: Verify APP_API_TOKEN matches live Cloudflare Worker
+        env:
+          APP_API_TOKEN: ${{ secrets.APP_API_TOKEN }}
+        run: |
+          if [ -z "$APP_API_TOKEN" ]; then
+            echo "::error::APP_API_TOKEN secret is empty. Set APP_API_TOKEN in GitHub Repository Secrets."
+            exit 1
+          fi
+          code=""
+          for attempt in 1 2; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 \
+              -X POST "https://sakar-api.sharedbyatt.workers.dev/v1/translate" \
+              -H "Content-Type: application/json" \
+              -H "X-App-Token: $APP_API_TOKEN" \
+              -d '{"text":"","from":"en","to":"my"}' || echo "000")
+            if [ "$code" = "200" ]; then
+              echo "APP_API_TOKEN verified against live Cloudflare Worker (HTTP 200, 0 AI quota used)."
+              exit 0
+            fi
+            [ "$attempt" -eq 1 ] && sleep 3
+          done
+          if [ "$code" = "401" ]; then
+            echo "::error::APP_API_TOKEN in GitHub Secrets does NOT match Cloudflare Worker (HTTP 401). Run the 'Deploy Backend & Sync Token' workflow to sync automatically."
+          else
+            echo "::error::Live Cloudflare Worker token check failed with HTTP $code."
+          fi
+          exit 1
+
       - name: Build Android APK
         env:
           APP_API_TOKEN: ${{ secrets.APP_API_TOKEN }}
