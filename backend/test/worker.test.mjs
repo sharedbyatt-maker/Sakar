@@ -2,6 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 
+registerHooks({resolve(specifier, context, next) {
+  if (['./quota','./policy','./burmese'].includes(specifier)) specifier += '.ts';
+  return next(specifier, context);
+}});
+const {default: worker} = await import('../src/index.ts');
 
 test('live fallback translates in all eight directions with correct target and numbers', async () => {
   for (const [language, phrase] of Object.entries({en:'Hello', th:'สวัสดี', ja:'こんにちは', 'zh-Hans':'你好'})) {
@@ -21,11 +26,6 @@ test('live fallback translates in all eight directions with correct target and n
     }
   }
 });
-registerHooks({resolve(specifier, context, next) {
-  if (['./quota','./policy','./burmese'].includes(specifier)) specifier += '.ts';
-  return next(specifier, context);
-}});
-const {default: worker} = await import('../src/index.ts');
 
 function fixture() {
   const kv = new Map();

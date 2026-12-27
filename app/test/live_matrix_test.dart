@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,7 @@ import 'package:sakar/state/translator_controller.dart';
 
 class _Voice extends VoiceService {
   late void Function(String, bool) result;
+  late void Function(String) status;
   late void Function(String) fail;
   late String mic;
   int spoken = 0;
@@ -36,6 +38,7 @@ class _Voice extends VoiceService {
       Duration pauseFor = const Duration(seconds: 2)}) async {
     mic = language.apiCode;
     result = onResult;
+    status = onStatus!;
     fail = onFailure!;
     return true;
   }
@@ -88,6 +91,29 @@ void main() {
     expect(preservesValues('１０', '100'), isFalse);
   });
 
+  testWidgets('live timeout, rate limit, recovery and private mode never share local results', (tester) async {
+    final model = _Model()..reply = 'local';
+    var requests = 0;
+    final stalled = Completer<http.Response>();
+    final api = TranslateApi(_Db(), MockClient((req) async {
+      requests++;
+      if (requests == 1) return stalled.future;
+      if (requests == 2) return http.Response('{}', 429);
+      return http.Response('{"translated":"remote"}', 200);
+    }), model);
+    Future<TranslateResult> send() => api.translate(text: 'မင်္ဂလာပါ', from: 'my', to: 'en', live: true);
+    final first = send();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 8));
+    expect((await first).fromOfflineAi, true);
+    stalled.complete(http.Response('{"translated":"stale"}', 200));
+    expect((await send()).text, 'local');
+    expect((await send()).text, 'remote');
+    api.privateMode = true;
+    expect((await send()).text, 'local');
+    expect(requests, 3);
+  });
+
   for (final lang in AppLanguages.foreignLanguages) {
     for (final offline in [true, false]) {
       testWidgets('${lang.apiCode} offline=$offline 100 alternating turns in 30 simulated minutes', (tester) async {
@@ -119,7 +145,7 @@ void main() {
           final words = '${phrase(my ? 0 : column)} $i.';
           model.reply = '${phrase(my ? column : 0)} $i.';
           expect(voice.mic, src);
-          await tester.pump(const Duration(seconds: 17));
+          await tester.pump(Duration(milliseconds: n % 5 == 4 ? 15700 : 17000));
           final stale = voice.result;
           if (n % 5 == 0 || n % 5 == 1) {
             voice.fail(n % 5 == 0 ? 'no_match' : 'busy');
@@ -133,9 +159,15 @@ void main() {
             expect(voice.mic, src);
           }
           voice.broken = n % 5 == 3;
-          voice.result(words, false);
-          voice.result(words, true);
-          voice.result('duplicate', true);
+          if (n % 5 == 4) {
+            voice.status('notListening');
+            voice.result(words, false);
+            await tester.pump(const Duration(milliseconds: 1300));
+          } else {
+            voice.result(words, false);
+            voice.result(words, true);
+            voice.result('duplicate', true);
+          }
           await tester.pump();
           expect(voice.spoken, i + 1, reason: current.errorMessage);
           expect(voice.locale, dst);

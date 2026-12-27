@@ -237,6 +237,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     _adFreeTimer?.cancel();
     _session++;
     _micTimer?.cancel();
+    unawaited(_silence());
     super.dispose();
   }
 
@@ -285,6 +286,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
 
   Future<OfflineAiStatus> refreshOfflineStatus() async {
     final status = await voice.refreshOfflineCapabilities();
+    if (!mounted) return status;
     state = state.copyWith(
       offlineBurmeseVoiceReady: status.hasInstalledVoice,
       offlineBurmeseAsrReady: status.asrAvailable,
@@ -434,6 +436,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     var ended = false;
     var partial = '';
     var hearing = false;
+    var awaitingFinal = false;
     final elapsed = Stopwatch()..start();
 
     void commit(String words) {
@@ -448,7 +451,9 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       final live = state.liveModeActive;
       final silence = error == null || error.contains('no_match') ||
           error.contains('speech_timeout');
-      final piece = words.trim();
+      // Some recognizers send done/no-match after a usable partial, without a final.
+      // Never use a partial on explicit cancellation, network or permission errors.
+      final piece = words.trim().isEmpty && silence ? partial : words.trim();
       final combined = LiveTurn.join(prefix, piece, lang.apiCode);
       if (piece.isNotEmpty) {
         final boundary = elapsed.elapsed.inSeconds >= 27 ||
@@ -499,9 +504,11 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       onStatus: (status) {
         if (!_current(id) || ended) return;
         if (status == 'speech') {
+          awaitingFinal = false;
           hearing = true;
           watchdog(const Duration(seconds: 100));
         } else if (status == 'done' || status == 'notListening') {
+          awaitingFinal = true;
           watchdog(const Duration(milliseconds: 1300));
         }
       },
@@ -514,7 +521,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         if (words.trim().isEmpty) return;
         hearing = true;
         partial = words.trim();
-        watchdog(const Duration(seconds: 100));
+        watchdog(awaitingFinal ? const Duration(milliseconds: 1300) : const Duration(seconds: 100));
         final preview = LiveTurn.join(prefix, partial, lang.apiCode);
         state = my ? state.copyWith(myanmarText: preview)
                    : state.copyWith(foreignText: preview);
@@ -523,7 +530,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     if (!_current(id) || ended) return;
     if (!started) {
       finish('', error: voice.offlineOnly ? 'unsupported' : 'start_failed');
-    } else if (prefix.isNotEmpty && !hearing) {
+    } else if (prefix.isNotEmpty && !hearing && !awaitingFinal) {
       watchdog(const Duration(milliseconds: 2300));
     }
   }
