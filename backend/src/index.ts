@@ -45,7 +45,7 @@ const SEALION_MODEL = "@cf/aisingapore/gemma-sea-lion-v4-27b-it";
 const M2M100_MODEL = "@cf/meta/m2m100-1.2b";
 
 const SYSTEM_INSTRUCTION =
-  "You are a fast, accurate everyday spoken conversation translator for Myanmar (my), English (en), Thai (th), Japanese (ja), and Simplified Chinese (zh). Translate naturally for spoken dialogue. Return ONLY the translated text with no quotes, markdown, notes, or explanations.";
+  "You are a fast, accurate everyday spoken conversation translator for Myanmar (my), English (en), Thai (th), Japanese (ja), and Simplified Chinese (zh). Preserve all numbers, units, currencies, dates, addresses and names. Translate naturally for spoken dialogue. Return ONLY the translated text with no quotes, markdown, notes, or explanations.";
 
 const PRIVACY_POLICY_HTML = `<!doctype html>
 <html lang="en">
@@ -277,7 +277,9 @@ function stripOuterQuotes(text: string): string {
 function contextInstruction(context: string): string {
   switch (context) {
     case "medical":
-      return "Use accurate, clear medical and hospital terminology suitable for talking with doctors, nurses, and pharmacies.";
+      return "Preserve doses, units, symptoms, dates and negations exactly. Do not diagnose. Use accurate, clear medical and hospital terminology suitable for talking with doctors, nurses, and pharmacies.";
+    case "worker":
+      return "Use simple language for Myanmar workers and Thai supervisors. Preserve shift times, pay rates, overtime, safety warnings, document names and negations exactly. Do not add advice.";
     case "work":
       return "Use polite, clear, respectful workplace and business language suitable for talking with employers, colleagues, and customers.";
     default:
@@ -291,7 +293,7 @@ function toneInstruction(tone: string, speakerGender: string, to: string): strin
     if (isCasual) {
       return "Use friendly, casual Thai suitable for friends or peers.";
     }
-    const particle = speakerGender === "female" ? "ค่ะ (female polite particle)" : "ครับ (male polite particle)";
+    const particle = speakerGender === "female" ? "คะ in questions or ค่ะ in statements (female polite particle)" : "ครับ (male polite particle)";
     return `Use polite, respectful Thai suitable for elders, bosses, or customers, ending naturally with ${particle}.`;
   }
   if (to === "ja") {
@@ -870,7 +872,7 @@ export default {
         return jsonResponse({ error: "missing_text" }, 400);
       }
       const context =
-        payload.context === "medical" || payload.context === "work"
+        payload.context === "medical" || payload.context === "work" || payload.context === "worker"
           ? payload.context
           : "daily";
       try {
@@ -937,7 +939,7 @@ export default {
     }
 
     const context =
-      payload.context === "medical" || payload.context === "work"
+      payload.context === "medical" || payload.context === "work" || payload.context === "worker"
         ? payload.context
         : "daily";
     const tone = payload.tone === "casual" ? "casual" : "polite";

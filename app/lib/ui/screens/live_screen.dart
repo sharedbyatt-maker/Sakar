@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -890,6 +891,26 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     );
   }
 
+  Future<void> _export(String action, TranslatorState state) async {
+    if (ref.read(translateApiProvider).privateMode) return;
+    final text = state.liveTranscript.map((t) =>
+      '${t.sourceText}\n${t.translatedText}').join('\n\n');
+    try {
+      if (action == 'copy') {
+        await Clipboard.setData(ClipboardData(text: text));
+      } else {
+        final ok = await const MethodChannel('sakar/export').invokeMethod<bool>(action, text);
+        if (ok != true || action == 'share') return;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(action == 'copy' ? 'ကူးပြီးပါပြီ' : 'သိမ်းပြီးပါပြီ')));
+    } on PlatformException {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('သိမ်းမရပါ။ ထပ်စမ်းပါ။')));
+    }
+  }
+
   Widget _buildChatTranscript(
     BuildContext context,
     TranslatorState state,
@@ -917,6 +938,26 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
 
     return Column(
       children: [
+        Row(children: [
+          Expanded(child: Text(ref.read(translateApiProvider).privateMode
+              ? 'သီးသန့် • Offline' : '${state.liveTranscript.length} စကားတွဲ')),
+          if (!ref.read(translateApiProvider).privateMode)
+            PopupMenuButton<String>(
+              tooltip: 'စကားဝိုင်း သိမ်းရန်',
+              icon: const Icon(Icons.ios_share),
+              onSelected: (action) => _export(action, state),
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'copy', child: Text('အားလုံးကူးရန်')),
+                if (Platform.isAndroid) ...const [
+                  PopupMenuItem(value: 'share', child: Text('မျှဝေရန်')),
+                  PopupMenuItem(value: 'pdf', child: Text('PDF')),
+                  PopupMenuItem(value: 'txt', child: Text('TXT')),
+                ],
+              ],
+            ),
+          IconButton(onPressed: ctrl.clearTranscript, tooltip: 'ရှင်းရန်',
+            icon: const Icon(Icons.clear_all)),
+        ]),
         if (state.isTranslating)
           const Padding(
             padding: EdgeInsets.only(bottom: 6),

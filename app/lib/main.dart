@@ -9,7 +9,13 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final container = ProviderContainer();
 
-  await container.read(translatorControllerProvider.notifier).ready;
+  try {
+    await container.read(translatorControllerProvider.notifier).ready;
+  } catch (_) {
+    // Fail closed if preferences are unreadable.
+    container.read(translateApiProvider).offlineOnly = true;
+    container.read(voiceServiceProvider).offlineOnly = true;
+  }
 
   // Initialize AdMob in the background so startup never blocks on splash screen.
   unawaited(container.read(adServiceProvider).init());

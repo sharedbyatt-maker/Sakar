@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dictionary_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -660,6 +661,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 18),
+
+              if (ai.isSupported)
+                SwitchListTile(
+                  title: const Text('သီးသန့် စကားပြောမုဒ်'),
+                  subtitle: Text(status.translatorReady
+                      ? 'ဖုန်းထဲမှာပဲ ဘာသာပြန်မည်။ မှတ်တမ်းမသိမ်းပါ။ App ပြန်ဖွင့်လျှင် မုဒ်ပိတ်မည်။'
+                      : 'Offline ဘာသာပြန် Pack ကို အရင်ဒေါင်းပါ။'),
+                  value: ref.read(translateApiProvider).privateMode,
+                  onChanged: status.translatorReady || ref.read(translateApiProvider).privateMode
+                      ? ctrl.setPrivate : null,
+                ),
+              ListTile(
+                leading: const Icon(Icons.menu_book),
+                title: const Text('ကိုယ်ပိုင်အဘိဓာန်'),
+                subtitle: Text('မြန်မာ ⇄ ${state.foreignLang.burmeseName}'),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => const DictionaryScreen())),
+              ),
+              if (ai.isSupported && status.translatorReady &&
+                  state.foreignLang.apiCode != 'en' &&
+                  !status.mlKitPacks.contains(state.foreignLang.apiCode))
+                ListTile(
+                  leading: const Icon(Icons.download_outlined),
+                  title: Text('${state.foreignLang.burmeseName} Offline Pack လိုအပ်ပါတယ်'),
+                  subtitle: const Text('အောက်ရှိ Offline ဘာသာပြန်ကို နှိပ်ပြီး ဒေါင်းပါ။'),
+                ),
 
               // 1. Voice & Translation
               const _SectionLabel('အသံနှင့် ဘာသာပြန်'),

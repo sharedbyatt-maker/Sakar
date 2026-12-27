@@ -15,7 +15,8 @@ enum ActiveMic { none, foreign, myanmar }
 enum TranslateContext {
   daily('daily', 'နေ့စဉ်'),
   medical('medical', 'ဆေးရုံ'),
-  work('work', 'အလုပ်ခွင်');
+  work('work', 'အလုပ်ခွင်'),
+  worker('worker', 'စက်ရုံ');
 
   final String apiValue;
   final String label;
@@ -224,6 +225,10 @@ class TranslatorController extends StateNotifier<TranslatorState> {
 
   Future<void> _loadPrefs() async {
     final prefs = await SharedPreferences.getInstance();
+    api.dictionary.addAll({
+      for (final key in prefs.getKeys().where((k) => k.startsWith('term:')))
+        key: prefs.getString(key) ?? '',
+    });
     final langCode = prefs.getString('foreign_lang') ?? 'th';
     final autoSpeak = prefs.getBool('auto_speak') ?? true;
     final spokenMy = prefs.getBool('spoken_burmese') ?? true;
@@ -514,7 +519,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         liveTranscript: updatedTranscript,
       );
 
-      if (!api.privateMode) await db.addHistory(
+      if (!api.privateMode && state.contextMode != TranslateContext.medical) await db.addHistory(
         HistoryItem(
           sourceLang: result.detectedLang ?? (fromMyanmar ? 'my' : state.foreignLang.apiCode),
           targetLang: dst.apiCode,

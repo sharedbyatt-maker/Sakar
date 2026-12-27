@@ -63,6 +63,7 @@ class TranslateException implements Exception {
 class TranslateApi {
   static const int _maxMemoryEntries = 100;
 
+  final dictionary = <String, String>{};
   bool offlineOnly = false;
   bool privateMode = false;
   void _requireCloud() {
@@ -116,6 +117,10 @@ class TranslateApi {
       return TranslateResult(text: cleaned, fromCache: true);
     }
 
+    final exact = dictionary['term:$from:$to:$cleaned'];
+    if (exact != null && exact.isNotEmpty) {
+      return TranslateResult(text: exact, fromCache: false, fromOfflineAi: false);
+    }
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
     final spFlag = (to == 'my' && !spokenBurmese) ? 'w1' : 's1';
     final key = _cacheKey(
