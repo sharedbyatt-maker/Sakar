@@ -45,6 +45,24 @@ class PhrasebookRepo {
         phrases: phrases,
       );
     }).toList();
+    final patterns = jsonDecode(await rootBundle.loadString('assets/data/patterns.json')) as List;
+    const codes = ['my', 'en', 'th', 'ja', 'zh-Hans'];
+    for (final group in patterns.cast<Map<String, dynamic>>()) {
+      final words = group['words'] as List;
+      final templates = group['templates'] as List;
+      list.add(PhraseCategory(
+        id: 'patterns-${list.length}', titleMy: group['title'] as String,
+        icon: 'translate',
+        phrases: [
+          for (final template in templates)
+            for (final word in words)
+              PhraseItem({
+                for (var i = 0; i < codes.length; i++)
+                  codes[i]: (template[i] as String).replaceFirst('@', word[i] as String),
+              }),
+        ],
+      ));
+    }
     _cached = list;
     return list;
   }
