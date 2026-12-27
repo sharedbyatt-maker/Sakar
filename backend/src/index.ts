@@ -1,4 +1,7 @@
-import { collapseRepetitions, normalizeMyanmar, warmBurmese } from "./burmese";
+import { checkBudget } from "./quota";
+export { MonthlyQuota } from "./quota";
+import { bounded, identify, shareable } from "./policy";
+import { normalizeMyanmar, warmBurmese } from "./burmese";
 
 interface AiBinding {
   run(model: string, input: Record<string, unknown>): Promise<unknown>;
@@ -13,6 +16,9 @@ export interface Env {
   AZURE_TRANSLATOR_REGION?: string;
   APP_API_TOKEN: string;
   MONTHLY_CHAR_LIMIT: string;
+  MONTHLY_OCR_LIMIT: string;
+  MONTHLY_UNDERSTAND_LIMIT: string;
+  MONTHLY_QUOTA: DurableObjectNamespace;
   RATE_LIMIT_PER_MIN: string;
   DAILY_IP_CHAR_LIMIT: string;
   MAX_TEXT_LENGTH: string;
@@ -109,7 +115,7 @@ const PRIVACY_POLICY_HTML = `<!doctype html>
       <li><strong>Google Speech Services &amp; Google ML Kit:</strong> OS-level speech recognition when online/system mic is active, plus on-device text recognition and translation for supported languages (EN/JP/CN).</li>
       <li><strong>Google AdMob (Google Mobile Ads SDK):</strong> Serving and measuring ads in accordance with <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google's Privacy Policy</a>.</li>
     </ul>
-    <p>If you download the optional Offline Translation Pack and enable Offline Mode in Settings, translations stay 100% on your device.</p>
+    <p>If you download the optional Offline Translation Pack and enable Offline Mode in Settings, Sakar uses local translation and disables cloud image analysis, explanations and system speech fallback. Ads and explicit downloads can still use the network. Private mode also skips new translation history and cache writes. Online live translation sends up to three recent turns for continuity. Medical and contextual requests bypass shared translation caches.</p>
 
     <h2>5. Data Retention</h2>
     <ul>
@@ -693,7 +699,9 @@ async function runTranslationChain(
     chain.push("sealion", "m2m100");
   }
 
+  const source = from === "auto" ? identify(text) : from;
   for (const provider of chain) {
+    if (provider !== "gemini" && (!source || source === to)) continue;
     try {
       if (provider === "gemini") {
         const res = await translateWithGemini(
@@ -715,24 +723,19 @@ async function runTranslationChain(
         const translated = await translateWithAzure(
           env,
           text,
-          from === "auto" ? "en" : from,
+          source!,
           to
         );
-        if (translated) return { translated, provider };
+        if (translated) return { translated, provider, detectedLang: source };
       } else if (provider === "sealion") {
-        const translated = await translateWithSeaLion(env, text, from, to);
-        if (translated) return { translated, provider };
+        const translated = await bounded(translateWithSeaLion(env, text, source!, to), 3500);
+        if (translated) return { translated, provider, detectedLang: source };
       } else {
-        const translated = await translateWithM2M100(
-          env,
-          text,
-          from === "auto" ? "en" : from,
-          to
-        );
-        if (translated) return { translated, provider };
+        const translated = await bounded(translateWithM2M100(env, text, source!, to), 2500);
+        if (translated) return { translated, provider, detectedLang: source };
       }
     } catch (err) {
-      console.error(`Translation provider ${provider} failed:`, err);
+      console.error(`Translation provider ${provider} failed:`);
     }
   }
 
@@ -806,6 +809,8 @@ export default {
       if (!imageBase64) {
         return jsonResponse({ error: "missing_image" }, 400);
       }
+      const denied = await checkBudget(env, "ocr");
+      if (denied) return denied;
       const mimeType =
         payload.mimeType === "image/png" ? "image/png" : "image/jpeg";
       try {
@@ -826,7 +831,7 @@ export default {
           cached: false,
         });
       } catch (err) {
-        console.error("Vision OCR failed:", err);
+        console.error("Vision OCR failed:");
         return jsonResponse({ error: "upstream_failed" }, 502);
       }
     }
@@ -869,10 +874,12 @@ export default {
           ? payload.context
           : "daily";
       try {
+        const denied = await checkBudget(env, "understand");
+        if (denied) return denied;
         const result = await understandWithGemini(env, cleaned, context);
         return jsonResponse(result);
       } catch (err) {
-        console.error("Understand failed:", err);
+        console.error("Understand failed:");
         return jsonResponse({ error: "upstream_failed" }, 502);
       }
     }
@@ -942,7 +949,7 @@ export default {
       : [];
 
     const maxLen = Number(env.MAX_TEXT_LENGTH || "2000");
-    const cleaned = collapseRepetitions(normalizeMyanmar(payload.text ?? ""));
+    const cleaned = normalizeMyanmar(payload.text ?? "");
     if (!cleaned) {
       return jsonResponse({ translated: "", cached: true, chars: 0 });
     }
@@ -957,14 +964,15 @@ export default {
     const pronFlag = includePronunciation && to !== "my" ? "p1" : "p0";
     const spFlag = to === "my" && !spokenBurmese ? "w1" : "s1";
     const hash = await sha256Hex(
-      `${from}|${to}|${context}|${tone}|${speakerGender}|${pronFlag}|${spFlag}|${cleaned.toLowerCase()}`
+      `${from}|${to}|${context}|${tone}|${speakerGender}|${pronFlag}|${spFlag}|${cleaned}`
     );
     const preferred = primaryProvider(env);
-    const preferredKey = `tr:v5:${preferred}:${hash}`;
+    const preferredKey = `tr:v6:${preferred}:${hash}`;
+    const shared = shareable(context, recentTurns.length);
     const edgeCache = caches.default;
     const preferredEdgeReq = new Request(`https://cache.sakar.internal/${preferredKey}`);
 
-    const edgeHit = await edgeCache.match(preferredEdgeReq);
+    const edgeHit = shared ? await edgeCache.match(preferredEdgeReq) : null;
     if (edgeHit) {
       const cachedRaw = await edgeHit.text();
       if (cachedRaw) {
@@ -982,7 +990,7 @@ export default {
     }
 
     // 6. L2 Shared KV cache lookup (0 KV writes on hit)
-    const cached = await env.TRANSLATE_CACHE.get(preferredKey);
+    const cached = shared ? await env.TRANSLATE_CACHE.get(preferredKey) : null;
     if (cached !== null) {
       ctx.waitUntil(
         edgeCache.put(
@@ -1010,6 +1018,9 @@ export default {
       return jsonResponse({ error: "daily_ip_quota_reached" }, 429);
     }
 
+    const denied = await checkBudget(env, "translate", cleaned.length);
+    if (denied) return denied;
+
     // 8. Run 2-tier translation chain
     let translated = "";
     let pronunciation: string | undefined;
@@ -1033,7 +1044,7 @@ export default {
       detectedLang = result.detectedLang;
       actualProvider = result.provider;
     } catch (err) {
-      console.error("Translation chain failed:", err);
+      console.error("Translation chain failed:");
       return jsonResponse({ error: "upstream_failed" }, 502);
     }
 
@@ -1049,7 +1060,7 @@ export default {
     }
 
     // 9. Store in Edge Cache + at most ONE KV entry per unique translation
-    const actualKey = `tr:v5:${actualProvider}:${hash}`;
+    const actualKey = preferredKey;
     const actualEdgeReq = new Request(`https://cache.sakar.internal/${actualKey}`);
     const kvTtl =
       actualProvider === "gemini" || actualProvider === "azure"
@@ -1061,7 +1072,7 @@ export default {
       ...(detectedLang ? { detectedLang } : {}),
     });
 
-    ctx.waitUntil(
+    if (shared) ctx.waitUntil(
       Promise.all([
         edgeCache.put(
           actualEdgeReq,

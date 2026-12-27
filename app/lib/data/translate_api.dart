@@ -269,6 +269,9 @@ class TranslateApi {
         'စာသား ရှည်လွန်းပါသည် — အများဆုံး စာလုံး ၂၀၀၀ အထိသာ ဘာသာပြန်နိုင်ပါသည်။',
       );
     }
+    if (response.statusCode == 429 && response.body.contains('monthly_quota_reached')) {
+      throw const TranslateException('လစဉ်သုံးစွဲခွင့် ပြည့်သွားပါပြီ။ Offline Mode ကို သုံးနိုင်ပါတယ်။');
+    }
     if (response.statusCode == 429) {
       throw const TranslateException(
         'တစ်မိနစ်အတွင်း အကြိမ်ရေ များနေပါသည် — ခဏစောင့်ပြီး ပြန်စမ်းပါ။',
@@ -276,7 +279,7 @@ class TranslateApi {
     }
     if (response.statusCode == 503) {
       throw const TranslateException(
-        'ယခုလ ဘာသာပြန် quota ပြည့်သွားပါပြီ — ခဏအကြာမှ ပြန်စမ်းပါ။',
+        'ဝန်ဆောင်မှု ခေတ္တမရပါ။ နောက်မှ ပြန်စမ်းပါ။',
       );
     }
     if (response.statusCode != 200) {

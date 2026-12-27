@@ -4,6 +4,8 @@ compatibility_date = "2025-01-01"
 
 [vars]
 GEMINI_MODEL = "gemini-3.5-flash-lite"
+MONTHLY_OCR_LIMIT = "1000"
+MONTHLY_UNDERSTAND_LIMIT = "3000"
 MONTHLY_CHAR_LIMIT = "1900000"
 RATE_LIMIT_PER_MIN = "30"
 DAILY_IP_CHAR_LIMIT = "15000"
@@ -16,3 +18,11 @@ id = "3f602e14d10d445b9829d2c07871a013"
 # Free Cloudflare Workers AI translation (used when no Azure key is configured)
 [ai]
 binding = "AI"
+
+[[durable_objects.bindings]]
+name = "MONTHLY_QUOTA"
+class_name = "MonthlyQuota"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MonthlyQuota"]

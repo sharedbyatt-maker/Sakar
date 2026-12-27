@@ -68,6 +68,14 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      final ctrl = ref.read(translatorControllerProvider.notifier);
+      ctrl.stopLiveMode();
+      if (ref.read(translateApiProvider).privateMode) {
+        ctrl.clearTexts();
+        ctrl.clearTranscript();
+      }
+    }
     if (state == AppLifecycleState.resumed) {
       final liveActive = ref.read(translatorControllerProvider).liveModeActive;
       ref.read(adServiceProvider).maybeShowAppOpen(isLiveActive: liveActive);
