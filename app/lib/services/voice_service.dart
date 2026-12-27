@@ -183,14 +183,14 @@ class VoiceService {
         onFailure?.call(error.errorMsg);
       };
       await _stt.listen(
-        localeId: language.asrLocale,
         listenOptions: SpeechListenOptions(
+          localeId: language.asrLocale,
+          listenFor: const Duration(seconds: 90),
+          pauseFor: pauseFor,
           partialResults: true,
           cancelOnError: true,
           listenMode: ListenMode.dictation,
         ),
-        listenFor: const Duration(seconds: 90),
-        pauseFor: pauseFor,
         onResult: (result) {
           if (epoch == _listenEpoch) onResult(result.recognizedWords, result.finalResult);
         },
@@ -205,14 +205,22 @@ class VoiceService {
     _listenEpoch++;
     if (_localListening) {
       _localListening = false;
-      await _local.invokeMethod<void>('cancel');
+      try {
+        await _local.invokeMethod<void>('cancel');
+      } on PlatformException {
+        // Activity teardown may have already destroyed this recognizer.
+      }
     }
     if (_offlineAsrListening) {
       _offlineAsrListening = false;
       await _offlineAi?.cancelBurmeseAsr();
     }
     if (_stt.isListening) {
-      await _stt.cancel();
+      try {
+        await _stt.cancel();
+      } on PlatformException {
+        _sttReady = false;
+      }
     }
   }
 
@@ -239,7 +247,7 @@ class VoiceService {
           await ai.cancelBurmeseAsr();
         }
         if (_stt.isListening) await _stt.stop();
-        await _tts.stop();
+        if (_ttsReady) await _tts.stop();
         if (epoch != _speechEpoch) return;
         var played = 0;
         for (final part in LiveTurn.speechChunks(trimmed)) {
@@ -313,6 +321,12 @@ class VoiceService {
       await _local.invokeMethod<void>('stop');
     }
     await _offlineAi?.stopBurmeseSpeech();
-    await _tts.stop();
+    if (_ttsReady) {
+      try {
+        await _tts.stop();
+      } on PlatformException {
+        _ttsReady = false;
+      }
+    }
   }
 }
