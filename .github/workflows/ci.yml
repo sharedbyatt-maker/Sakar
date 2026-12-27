@@ -34,6 +34,11 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
+      - run: python3 tool/benchmark.py > "$RUNNER_TEMP/my-th.csv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-th-review
+          path: ${{ runner.temp }}/my-th.csv
 
   android-smoke:
     if: github.event_name == 'pull_request'

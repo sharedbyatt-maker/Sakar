@@ -182,6 +182,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
     try {
       final ads = ref.read(adServiceProvider);
       final bytes = await File(imagePath).readAsBytes();
+      if (!mounted) return;
       final b64 = base64Encode(bytes);
       final res = await ref.read(translateApiProvider).translateImage(
             imageBase64: b64,

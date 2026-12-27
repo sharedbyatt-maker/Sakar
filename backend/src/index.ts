@@ -793,7 +793,7 @@ export default {
       } catch {
         return jsonResponse({ error: "invalid_body" }, 400);
       }
-      if (rawBody.length > MAX_OCR_BODY_BYTES) {
+      if (new TextEncoder().encode(rawBody).byteLength > MAX_OCR_BODY_BYTES) {
         return jsonResponse({ error: "payload_too_large" }, 413);
       }
       let payload: OcrTranslateRequest;
@@ -858,7 +858,7 @@ export default {
       } catch {
         return jsonResponse({ error: "invalid_body" }, 400);
       }
-      if (rawBody.length > MAX_BODY_BYTES) {
+      if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
         return jsonResponse({ error: "payload_too_large" }, 413);
       }
       let payload: UnderstandRequest;
@@ -920,7 +920,7 @@ export default {
     } catch {
       return jsonResponse({ error: "invalid_body" }, 400);
     }
-    if (rawBody.length > MAX_BODY_BYTES) {
+    if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
       return jsonResponse({ error: "payload_too_large" }, 413);
     }
 
@@ -931,6 +931,13 @@ export default {
       return jsonResponse({ error: "invalid_json" }, 400);
     }
 
+    if (!payload || typeof payload.text !== "string" ||
+        typeof payload.from !== "string" || typeof payload.to !== "string" ||
+        (payload.recentTurns !== undefined && (!Array.isArray(payload.recentTurns) ||
+         payload.recentTurns.some(t => !t || typeof t.source !== "string" ||
+          typeof t.translated !== "string")))) {
+      return jsonResponse({ error: "invalid_body" }, 400);
+    }
     const rawFrom = (payload.from ?? "").trim();
     const from = rawFrom === "auto" ? "auto" : mapLangCode(rawFrom);
     const to = mapLangCode((payload.to ?? "").trim());
@@ -1069,6 +1076,7 @@ export default {
         ? PRIMARY_CACHE_TTL_SECONDS
         : FALLBACK_CACHE_TTL_SECONDS;
     const cachePayload = JSON.stringify({
+      fallback: actualProvider !== preferred,
       translated,
       ...(pronunciation ? { pronunciation } : {}),
       ...(detectedLang ? { detectedLang } : {}),
@@ -1093,6 +1101,7 @@ export default {
       ...(pronunciation ? { pronunciation } : {}),
       ...(detectedLang ? { detectedLang } : {}),
       cached: false,
+      fallback: actualProvider !== preferred,
       chars: cleaned.length,
     });
   },

@@ -83,6 +83,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
   }
 
   @override
+  void didHaveMemoryPressure() {
+    ref.read(translateApiProvider).clearMemoryCache();
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _banner?.dispose();
@@ -115,8 +120,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
         onOpenType: () => _selectTab(2),
         onOpenPhrasebook: () => _selectTab(3),
       ),
-      const OcrScreen(),
-      const LiveScreen(),
+      OcrScreen(key: ValueKey((ref.watch(translatorControllerProvider).offlineModeOnly, ref.read(translateApiProvider).privateMode))),
+      LiveScreen(key: ValueKey('live-${ref.read(translateApiProvider).privateMode}')),
       const PhrasebookScreen(),
       const SettingsScreen(),
     ];

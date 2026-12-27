@@ -125,23 +125,20 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Row(
-                    children: TranslateContext.values.map((c) {
-                      final sel = st.contextMode == c;
-                      return Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: _FilterPill(
-                            label: c.label,
-                            selected: sel,
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              ctrl.setContextMode(c);
-                            },
-                          ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final c in TranslateContext.values)
+                        _FilterPill(
+                          label: c.label,
+                          selected: st.contextMode == c,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            ctrl.setContextMode(c);
+                          },
                         ),
-                      );
-                    }).toList(),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   const Text(
@@ -606,6 +603,10 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                                       color: SakarColors.textPrimary,
                                     ),
                                   ),
+                                  if (state.engine.isNotEmpty && !state.lastWasCached)
+                                    Flexible(child: Text(' · ${state.engine}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 11, color: SakarColors.jadeGlow))),
                                   if (state.lastWasOfflineAi &&
                                       state.myanmarText.isNotEmpty) ...[
                                     const SizedBox(width: 6),

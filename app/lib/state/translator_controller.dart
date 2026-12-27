@@ -59,6 +59,7 @@ class TranslatorState {
   final double ttsSpeed;
   final double burmeseFontSize;
   final String? errorMessage;
+  final String engine;
   final bool lastWasCached;
   final bool lastWasOfflineAi;
   final bool preferOfflineBurmeseMic;
@@ -86,6 +87,7 @@ class TranslatorState {
     this.ttsSpeed = 1.0,
     this.burmeseFontSize = 18.0,
     this.errorMessage,
+    this.engine = '',
     this.lastWasCached = false,
     this.lastWasOfflineAi = false,
     this.preferOfflineBurmeseMic = true,
@@ -116,6 +118,7 @@ class TranslatorState {
     double? burmeseFontSize,
     String? errorMessage,
     bool clearError = false,
+    String? engine,
     bool? lastWasCached,
     bool? lastWasOfflineAi,
     bool? preferOfflineBurmeseMic,
@@ -145,6 +148,7 @@ class TranslatorState {
       ttsSpeed: ttsSpeed ?? this.ttsSpeed,
       burmeseFontSize: burmeseFontSize ?? this.burmeseFontSize,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      engine: engine ?? this.engine,
       lastWasCached: lastWasCached ?? this.lastWasCached,
       lastWasOfflineAi: lastWasOfflineAi ?? this.lastWasOfflineAi,
       preferOfflineBurmeseMic:
@@ -325,6 +329,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       foreignText: '',
       myanmarText: '',
       clearPronunciation: true,
+      engine: '',
+      lastWasOfflineAi: false,
       lastWasCached: false,
       clearError: true,
     );
@@ -440,6 +446,10 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     if (!_current(id)) return;
     if (!started) {
       _micTimer?.cancel();
+      if (voice.offlineOnly) {
+        failed();
+        return;
+      }
       state = state.copyWith(
         liveModeActive: false,
         activeMic: ActiveMic.none,
@@ -465,6 +475,9 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     final dst = fromMyanmar ? state.foreignLang : AppLanguages.myanmar;
 
     state = state.copyWith(
+      engine: '',
+      lastWasCached: false,
+      lastWasOfflineAi: false,
       isTranslating: true,
       clearError: true,
       myanmarText: fromMyanmar ? trimmed : state.myanmarText,
@@ -514,6 +527,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         foreignPronunciation: fromMyanmar ? result.pronunciation : null,
         clearPronunciation: !fromMyanmar,
         myanmarText: fromMyanmar ? trimmed : result.text,
+        engine: result.engine ?? '',
         lastWasCached: result.fromCache,
         lastWasOfflineAi: result.fromOfflineAi,
         liveTranscript: updatedTranscript,
@@ -553,6 +567,11 @@ class TranslatorController extends StateNotifier<TranslatorState> {
 
       if (!_current(id)) return;
       // Ping-Pong auto-switch to the other speaker if Live Mode is still active!
+      if (state.liveModeActive && voice.offlineOnly && fromMyanmar) {
+        state = state.copyWith(liveModeActive: false,
+          errorMessage: 'နိုင်ငံခြားဘာသာ အသံဖမ်းရန် အွန်လိုင်းလိုပါသည်။ စာရိုက်၍ ဆက်သုံးနိုင်ပါသည်။');
+        return;
+      }
       if (state.liveModeActive) {
         final nextSpeaker =
             fromMyanmar ? ActiveMic.foreign : ActiveMic.myanmar;

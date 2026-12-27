@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dictionary_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -688,6 +689,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   subtitle: const Text('အောက်ရှိ Offline ဘာသာပြန်ကို နှိပ်ပြီး ဒေါင်းပါ။'),
                 ),
 
+              ListTile(
+                leading: const Icon(Icons.monitor_heart_outlined),
+                title: const Text('စက်တွင်း အမှားမှတ်တမ်း'),
+                onTap: () async {
+                  final prefs = await SharedPreferences.getInstance();
+                  if (!context.mounted) return;
+                  showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+                    title: const Text('App အမှား အရေအတွက်'),
+                    content: Text("Flutter · ${prefs.getInt('diagnostics_framework') ?? 0}\nAsync · ${prefs.getInt('diagnostics_async') ?? 0}"),
+                    actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပိတ်မည်'))],
+                  ));
+                },
+              ),
               // 1. Voice & Translation
               const _SectionLabel('အသံနှင့် ဘာသာပြန်'),
               const SizedBox(height: 8),

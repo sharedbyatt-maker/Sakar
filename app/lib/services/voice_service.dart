@@ -19,6 +19,8 @@ class VoiceService {
   bool _hasOfflineBurmeseVoice = false;
   bool _hasOfflineBurmeseAsr = false;
   bool _offlineAsrListening = false;
+  int _speechEpoch = 0;
+  int _listenEpoch = 0;
   bool offlineOnly = false;
   bool preferOfflineBurmeseMic = true;
 
@@ -87,8 +89,10 @@ class VoiceService {
     Duration pauseFor = const Duration(seconds: 2),
   }) async {
     try {
+      final epoch = ++_listenEpoch;
       // Prevent speaker audio (OS TTS or Nara) from echoing into the mic.
       await stopSpeaking();
+      if (epoch != _listenEpoch) return false;
 
       // Use offline Freococo Burmese ASR when bundled & preferred (works without Google Services!).
       final ai = _offlineAi;
@@ -96,6 +100,7 @@ class VoiceService {
         if (!_hasOfflineBurmeseAsr) {
           await refreshOfflineCapabilities();
         }
+        if (epoch != _listenEpoch) return false;
         if (_hasOfflineBurmeseAsr) {
           _offlineAsrListening = true;
           final started = await ai.startBurmeseAsr(
@@ -115,7 +120,7 @@ class VoiceService {
 
       if (offlineOnly) return false;
       final ready = await ensureReady();
-      if (!ready) return false;
+      if (!ready || offlineOnly || epoch != _listenEpoch) return false;
 
       if (onStatus != null) {
         _stt.statusListener = onStatus;
@@ -142,6 +147,7 @@ class VoiceService {
   }
 
   Future<void> stopListening() async {
+    _listenEpoch++;
     if (_offlineAsrListening) {
       _offlineAsrListening = false;
       await _offlineAi?.stopBurmeseAsr();
@@ -157,6 +163,7 @@ class VoiceService {
     double speed = 1.0,
     bool allowBurmeseIfAvailable = false,
   }) async {
+    final epoch = ++_speechEpoch;
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
 
@@ -173,6 +180,7 @@ class VoiceService {
         }
         if (_stt.isListening) await _stt.stop();
         await _tts.stop();
+        if (epoch != _speechEpoch) return;
         await ai.speakBurmese(trimmed, speed: speed);
         return;
       }
@@ -193,12 +201,14 @@ class VoiceService {
     await _tts.stop();
     await _tts.setLanguage(language.ttsLocale);
     await _tts.setSpeechRate(mappedRate);
+    if (epoch != _speechEpoch || offlineOnly) return;
     await _tts
         .speak(trimmed)
         .timeout(const Duration(seconds: 12), onTimeout: () => null);
   }
 
   Future<void> stopSpeaking() async {
+    _speechEpoch++;
     await _offlineAi?.stopBurmeseSpeech();
     await _tts.stop();
   }

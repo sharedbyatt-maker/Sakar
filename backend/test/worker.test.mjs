@@ -1,0 +1,71 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+
+registerHooks({resolve(specifier, context, next) {
+  if (['./quota','./policy','./burmese'].includes(specifier)) specifier += '.ts';
+  return next(specifier, context);
+}});
+const {default: worker} = await import('../src/index.ts');
+
+function fixture() {
+  const kv = new Map();
+  const stats = {runs: 0, charges: 0, reads: 0};
+  globalThis.caches = {default: {match: async () => undefined, put: async () => {}}};
+  const env = {
+    APP_API_TOKEN: crypto.randomUUID(),
+    TRANSLATE_CACHE: {
+      get: async k => {stats.reads++; return kv.get(k) ?? null;},
+      put: async (k,v) => kv.set(k,v),
+    },
+    MONTHLY_QUOTA: {idFromName: x=>x, get:()=>({fetch:async()=>{
+      stats.charges++; return new Response(null,{status:204});
+    }})},
+    AI: {run: async model => {
+      stats.runs++;
+      return model.includes('m2m100') ? {translated_text:'hello'} : {};
+    }},
+  };
+  async function send(extra={}) {
+    const pending = [];
+    const req = new Request('https://example.invalid/v1/translate', {
+      method:'POST',
+      headers: {'Content-Type':'application/json','X-App-Token':env.APP_API_TOKEN},
+      body:JSON.stringify({text:'မင်္ဂလာပါ',from:'my',to:'en',...extra}),
+    });
+    const res = await worker.fetch(req, env, {waitUntil:p=>pending.push(p)});
+    await Promise.all(pending);
+    return res;
+  }
+  return {stats,send,kv,env};
+}
+
+test('fallback hits the same cache key and only bills once', async () => {
+  const {stats,send,kv} = fixture();
+  const result = await (await send()).json();
+  assert.equal(result.translated,'hello');
+  assert.equal(result.fallback,true);
+  assert.equal((await (await send()).json()).cached,true);
+  assert.equal(stats.runs,2);
+  assert.equal(stats.charges,1);
+  assert.equal(kv.size,1);
+});
+test('medical and recent turns bypass both shared reads and writes', async () => {
+  const {stats,send,kv} = fixture();
+  assert.equal((await send({context:'medical'})).status,200);
+  assert.equal((await send({recentTurns:[{source:'x',translated:'y'}]})).status,200);
+  assert.equal(stats.reads,0);
+  assert.equal(kv.size,0);
+});
+test('invalid context and byte overflow fail before inference', async () => {
+  const {send,stats} = fixture();
+  assert.equal((await send({recentTurns:[null]})).status,400);
+  assert.equal((await send({recentTurns:[{source:'က'.repeat(4200),translated:'x'}]})).status,413);
+  assert.equal(stats.runs,0);
+});
+test('missing budget binding fails closed', async () => {
+  const {env,send,stats} = fixture();
+  delete env.MONTHLY_QUOTA;
+  assert.equal((await send()).status,503);
+  assert.equal(stats.runs,0);
+});
