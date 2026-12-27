@@ -133,18 +133,18 @@ jobs:
           import sys
 
           def digest(path, label, kind):
-              for line in Path(path).read_text().splitlines():
-                  match = re.search(label, line, re.I)
-                  if match:
-                      value = line[match.end():]
-                      value = re.sub(r"[:\s]", "", value).lower()
-                      if re.fullmatch(r"[0-9a-f]{64}", value):
-                          return value
-                      break
-              sys.exit(f"::error::Cannot read {kind} signer SHA-256")
+              report = Path(path).read_text()
+              # Android build-tools may label signers with API ranges or scheme
+              # names. Only the certificate field identifies the digest.
+              hits = re.findall(label + r"\s*((?:[0-9a-f]{2}:?){31}[0-9a-f]{2})(?![0-9a-f:])",
+                                report, re.I)
+              fingerprints = {value.replace(":", "").lower() for value in hits}
+              if len(fingerprints) != 1:
+                  sys.exit(f"::error::Expected one {kind} signer, found {len(fingerprints)}")
+              return fingerprints.pop()
 
-          apk = digest(sys.argv[1], r"^\s*Signer\b.*?certificate SHA-256 digest:", "APK")
-          bundle = digest(sys.argv[2], r"^\s*SHA-?256:", "AAB")
+          apk = digest(sys.argv[1], r"certificate SHA-256 digest:", "APK")
+          bundle = digest(sys.argv[2], r"(?m)^\s*SHA-?256:", "AAB")
           if apk != bundle:
               sys.exit("::error::APK and AAB signer certificates differ")
           print("APK and AAB signer certificates match")
