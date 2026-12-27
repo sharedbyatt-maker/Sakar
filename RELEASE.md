@@ -21,6 +21,14 @@ The PR workflow builds an Android debug APK with test ads and no production toke
 
 ## Signing and rollout
 
+If the signing step reports invalid Base64, use the original upload keystore matching the app's Play certificate. On Windows, run this from the folder containing that file. Adjust the filename as needed.
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path '.\upload-keystore.jks').Path)) | Set-Clipboard
+```
+
+Paste directly into the repository Actions secret ANDROID_KEYSTORE_BASE64. Clear the clipboard after updating it. Do not paste the password, a path, a certificate, or the contents of key.properties into that field. Re-run the failed signing workflow after saving the secret.
+
 - Keep APP_API_TOKEN, ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD and ANDROID_KEY_ALIAS in Actions secrets only. Verify the signing fingerprint against the Play upload certificate. Confirm the workflow run number exceeds the last published version code.
-- Release APKs without a keystore are debug-signed. Only the signed release AAB is a Play candidate. Verify the workflow signature check and checksum. Test production ad configuration using registered test devices.
+- The release workflow requires valid signing credentials. Use the PR debug workflow for offline testing without signing secrets. Only the signed release AAB is a Play candidate. Verify the workflow signature check and checksum. Test production ad configuration using registered test devices.
 - Internal testing first, followed by closed testing after review. Record device, version, reviewer, failures and fixes. Promote only after review of crashes, ANRs, quota usage and translations. Halt a problematic rollout and publish a corrected bundle with a higher version code. iOS builds and native offline parity need independent validation.
