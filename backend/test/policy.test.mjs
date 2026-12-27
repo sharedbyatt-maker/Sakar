@@ -13,6 +13,23 @@ test('shared multilingual quantity and unit cases', () => {
   }
 });
 
+test('all 7200 directed phrasebook pairs pass the quantity guard', () => {
+  const file = new URL('../../app/assets/data/patterns.json', import.meta.url);
+  let checked = 0;
+  for (const group of JSON.parse(readFileSync(file,'utf8'))) {
+    for (const template of group.templates) {
+      for (const word of group.words) {
+        const [my,...others] = template.map((t,i) => t.replace('@',word[i]));
+        for (const foreign of others) {
+          assert.ok(preservesValues(my,foreign) && preservesValues(foreign,my), my + ' / ' + foreign);
+          checked += 2;
+        }
+      }
+    }
+  }
+  assert.equal(checked,7200);
+});
+
 test('private contexts never enter shared caches', () => {
   assert.equal(shareable('medical', 0), false);
   assert.equal(shareable('daily', 1), false);

@@ -62,7 +62,7 @@ class MainActivity : FlutterActivity() {
             val saved = runCatching {
                 checkNotNull(contentResolver.openOutputStream(uri, "wt")).use { out ->
                     if (format == "txt") out.write(text.toByteArray())
-                    else writeTranscriptPdf(text, out)
+                    else writeTranscriptPdf(text, out, assets)
                 }
             }
             runOnUiThread {

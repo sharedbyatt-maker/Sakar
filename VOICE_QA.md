@@ -9,6 +9,20 @@ Test Myanmar both ways with English, Thai, Japanese and Simplified Chinese. Repo
 - The live matrix drives the real controller and API with simulated audio, time, provider replies, storage faults and local model output. Eight sessions each alternate 100 turns over 30 simulated minutes. The tests cover silence, busy, interrupted final, lost final, playback errors, late and duplicate callbacks, stop, turn history and offline isolation.
 - Run `python3 tool/benchmark.py --live > live-review.csv` in app or use the live-review CI artifact. Each direction has 50 source prompts repeated online and offline. Generated references need bilingual review. The output columns start blank.
 
+## Review files and measurement
+
+Run these commands from the app directory.
+
+```sh
+python3 tool/voice_qa.py > phrase-review.csv
+python3 tool/benchmark.py --live > live-review.csv
+python3 tool/voice_qa.py live-review.csv > summary.csv
+```
+
+The first command checks all 4,500 expanded texts for placeholders, duplicates and expected scripts. Use the five review columns to record bilingual feedback. Preserve all rows and the first five columns of live-review.csv. Use one file per device and build. Enter yes or no in audio_ok, cutoff and review (meaning preserved), leaving untested fields blank. Enter whole milliseconds in end_to_audio_ms and actual ASR and translation text. Summaries include denominators and nearest-rank p50 and p95. Empty latency fields mean no timings.
+
+The live provider chain has a target of 6.8 seconds inside the app's eight-second HTTP timeout. Check provider outcome logs without recording utterances. Review timeout rates separately by direction. Compare end-of-speech latency on hardware. The HTTP timeout excludes recognition, local fallback and playback.
+
 ## Device verification still required
 
 Use a physical Android 12+ phone with an installed on-device recognizer and downloaded offline voices for each target. Check Android 11 or a missing speech pack for a clear failure without network fallback. Install the Burmese translation and Nara voice packs and the matching ML Kit packs before airplane mode. Thai, Japanese and Chinese offline translations pass through English.
