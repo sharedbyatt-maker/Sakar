@@ -1,7 +1,7 @@
 name: sakar
 description: Real-time MY <-> EN / TH / JP / CN live voice translator for Android & iOS.
 publish_to: "none"
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -39,6 +39,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/data/phrasebook.json
+    - assets/data/patterns.json
   fonts:
     - family: PlusJakartaSans
       fonts:

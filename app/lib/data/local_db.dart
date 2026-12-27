@@ -71,7 +71,7 @@ class LocalDb {
   }
 
   String _makeKey(String from, String to, String text) {
-    return '$from|$to|${text.trim().toLowerCase()}';
+    return '$from|$to|${text.trim()}';
   }
 
   Future<String?> getCached(String from, String to, String text) async {
@@ -152,18 +152,23 @@ class LocalDb {
     ''');
   }
 
-  Future<List<HistoryItem>> getHistory({String query = ''}) async {
+  Future<List<HistoryItem>> getHistory({
+    String query = '',
+    bool favoritesOnly = false,
+    int limit = _maxHistoryEntries,
+    int offset = 0,
+  }) async {
     final db = await _open();
-    final trimmed = query.trim();
-    final rows = trimmed.isEmpty
-        ? await db.query('history', orderBy: 'created_at DESC', limit: _maxHistoryEntries)
-        : await db.query(
-            'history',
-            where: 'source_text LIKE ? OR translated_text LIKE ?',
-            whereArgs: ['%$trimmed%', '%$trimmed%'],
-            orderBy: 'created_at DESC',
-            limit: _maxHistoryEntries,
-          );
+    final q = query.trim();
+    final clauses = [
+      if (favoritesOnly) 'is_favorite = 1',
+      if (q.isNotEmpty) '(source_text LIKE ? OR translated_text LIKE ?)',
+    ];
+    final rows = await db.query('history',
+      where: clauses.isEmpty ? null : clauses.join(' AND '),
+      whereArgs: q.isEmpty ? null : ['%$q%', '%$q%'],
+      orderBy: 'created_at DESC, id DESC',
+      limit: limit, offset: offset);
     return rows.map(HistoryItem.fromMap).toList();
   }
 

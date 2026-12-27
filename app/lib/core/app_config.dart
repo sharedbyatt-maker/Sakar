@@ -10,14 +10,14 @@ class AppConfig {
   );
   static const String appApiToken = String.fromEnvironment(
     'APP_API_TOKEN',
-    defaultValue: 'REPLACE_WITH_APP_API_TOKEN',
+    defaultValue: '',
   );
   static const bool useTestAds = bool.fromEnvironment(
     'USE_TEST_ADS',
-    defaultValue: false,
+    defaultValue: true,
   );
 
-  static const Duration apiTimeout = Duration(seconds: 12);
+  static const Duration apiTimeout = Duration(seconds: 20);
   static const int interstitialEveryTurns = 6;
   static const Duration interstitialCooldown = Duration(seconds: 90);
   static const Duration appOpenCooldown = Duration(hours: 4);

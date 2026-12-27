@@ -12,6 +12,11 @@ Future<void> showUnderstandSheet(
   String contextMode = 'daily',
 }) async {
   if (text.trim().isEmpty) return;
+  if (ref.read(voiceServiceProvider).offlineOnly) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('AI ရှင်းပြချက်အတွက် အွန်လိုင်းမုဒ် လိုအပ်ပါတယ်။')));
+    return;
+  }
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,

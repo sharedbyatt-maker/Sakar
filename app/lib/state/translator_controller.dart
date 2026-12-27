@@ -15,7 +15,8 @@ enum ActiveMic { none, foreign, myanmar }
 enum TranslateContext {
   daily('daily', 'နေ့စဉ်'),
   medical('medical', 'ဆေးရုံ'),
-  work('work', 'အလုပ်ခွင်');
+  work('work', 'အလုပ်ခွင်'),
+  worker('worker', 'စက်ရုံ');
 
   final String apiValue;
   final String label;
@@ -23,6 +24,7 @@ enum TranslateContext {
 }
 
 class ConversationTurn {
+  final bool canShare;
   final bool isFromMyanmar;
   final String sourceText;
   final String translatedText;
@@ -31,6 +33,7 @@ class ConversationTurn {
   final DateTime timestamp;
 
   const ConversationTurn({
+    this.canShare = false,
     required this.isFromMyanmar,
     required this.sourceText,
     required this.translatedText,
@@ -58,6 +61,7 @@ class TranslatorState {
   final double ttsSpeed;
   final double burmeseFontSize;
   final String? errorMessage;
+  final String engine;
   final bool lastWasCached;
   final bool lastWasOfflineAi;
   final bool preferOfflineBurmeseMic;
@@ -85,6 +89,7 @@ class TranslatorState {
     this.ttsSpeed = 1.0,
     this.burmeseFontSize = 18.0,
     this.errorMessage,
+    this.engine = '',
     this.lastWasCached = false,
     this.lastWasOfflineAi = false,
     this.preferOfflineBurmeseMic = true,
@@ -115,6 +120,7 @@ class TranslatorState {
     double? burmeseFontSize,
     String? errorMessage,
     bool clearError = false,
+    String? engine,
     bool? lastWasCached,
     bool? lastWasOfflineAi,
     bool? preferOfflineBurmeseMic,
@@ -144,6 +150,7 @@ class TranslatorState {
       ttsSpeed: ttsSpeed ?? this.ttsSpeed,
       burmeseFontSize: burmeseFontSize ?? this.burmeseFontSize,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      engine: engine ?? this.engine,
       lastWasCached: lastWasCached ?? this.lastWasCached,
       lastWasOfflineAi: lastWasOfflineAi ?? this.lastWasOfflineAi,
       preferOfflineBurmeseMic:
@@ -191,6 +198,19 @@ class TranslatorController extends StateNotifier<TranslatorState> {
   final VoiceService voice;
   final AdService ads;
   Timer? _adFreeTimer;
+  Timer? _micTimer;
+  int _session = 0;
+  bool _current(int id) => mounted && id == _session;
+  late final Future<void> ready;
+
+  Future<void> setPrivate(bool enabled) async {
+    api.privateMode = enabled;
+    voice.offlineOnly = enabled || state.offlineModeOnly;
+    api.clearMemoryCache();
+    clearTexts();
+    clearTranscript();
+    await stopLiveMode();
+  }
 
   TranslatorController({
     required this.api,
@@ -198,17 +218,23 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     required this.voice,
     required this.ads,
   }) : super(const TranslatorState()) {
-    _loadPrefs();
+    ready = _loadPrefs();
   }
 
   @override
   void dispose() {
     _adFreeTimer?.cancel();
+    _session++;
+    _micTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _loadPrefs() async {
     final prefs = await SharedPreferences.getInstance();
+    api.dictionary.addAll({
+      for (final key in prefs.getKeys().where((k) => k.startsWith('term:')))
+        key: prefs.getString(key) ?? '',
+    });
     final langCode = prefs.getString('foreign_lang') ?? 'th';
     final autoSpeak = prefs.getBool('auto_speak') ?? true;
     final spokenMy = prefs.getBool('spoken_burmese') ?? true;
@@ -219,6 +245,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     final preferOfflineMyMic =
         prefs.getBool('prefer_offline_my_mic') ?? true;
     final offlineOnly = prefs.getBool('offline_mode_only') ?? false;
+    api.offlineOnly = offlineOnly;
+    voice.offlineOnly = offlineOnly;
     voice.preferOfflineBurmeseMic = preferOfflineMyMic;
     state = state.copyWith(
       foreignLang: AppLanguages.byApiCode(langCode),
@@ -231,7 +259,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       preferOfflineBurmeseMic: preferOfflineMyMic,
       offlineModeOnly: offlineOnly,
     );
-    await refreshOfflineStatus();
+    unawaited(refreshOfflineStatus());
   }
 
   Future<OfflineAiStatus> refreshOfflineStatus() async {
@@ -252,6 +280,11 @@ class TranslatorController extends StateNotifier<TranslatorState> {
   }
 
   Future<void> setOfflineModeOnly(bool value) async {
+    api.offlineOnly = value;
+    voice.offlineOnly = value || api.privateMode;
+    clearTranscript();
+    clearTexts();
+    await stopLiveMode();
     state = state.copyWith(offlineModeOnly: value);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('offline_mode_only', value);
@@ -259,6 +292,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
 
   Future<void> setForeignLanguage(AppLanguage lang) async {
     await stopLiveMode();
+    clearTranscript();
+    clearTexts();
     state = state.copyWith(
       foreignLang: lang,
       clearError: true,
@@ -268,6 +303,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
   }
 
   void setContextMode(TranslateContext mode) {
+    unawaited(stopLiveMode());
+    clearTranscript();
     state = state.copyWith(contextMode: mode);
   }
 
@@ -294,6 +331,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       foreignText: '',
       myanmarText: '',
       clearPronunciation: true,
+      engine: '',
+      lastWasOfflineAi: false,
       lastWasCached: false,
       clearError: true,
     );
@@ -334,17 +373,17 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       await stopLiveMode();
       return;
     }
+    clearTranscript();
     state = state.copyWith(liveModeActive: true, clearError: true);
     await _startListeningTurn(ActiveMic.myanmar);
   }
 
   Future<void> stopLiveMode() async {
-    await voice.stopListening();
-    await voice.stopSpeaking();
-    state = state.copyWith(
-      liveModeActive: false,
-      activeMic: ActiveMic.none,
-    );
+    _session++;
+    _micTimer?.cancel();
+    state = state.copyWith(liveModeActive: false, activeMic: ActiveMic.none,
+      isTranslating: false);
+    await Future.wait([voice.stopListening(), voice.stopSpeaking()]);
   }
 
   Future<void> toggleMic(ActiveMic target) async {
@@ -352,29 +391,42 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       await stopLiveMode();
     }
     if (state.activeMic == target) {
-      await voice.stopListening();
-      state = state.copyWith(activeMic: ActiveMic.none);
+      await stopLiveMode();
       return;
     }
     await _startListeningTurn(target);
   }
 
   Future<void> _startListeningTurn(ActiveMic target) async {
+    final id = ++_session;
+    _micTimer?.cancel();
     await voice.stopListening();
+    if (!_current(id)) return;
     final listenLang =
         target == ActiveMic.myanmar ? AppLanguages.myanmar : state.foreignLang;
 
     state = state.copyWith(activeMic: target, clearError: true);
+    void failed() {
+      if (!_current(id)) return;
+      unawaited(stopLiveMode());
+      state = state.copyWith(errorMessage: voice.offlineOnly
+          ? 'အော့ဖ်လိုင်း အသံဖမ်းစနစ် မရပါ။ စာရိုက်ထည့်ပါ။'
+          : 'အသံဖမ်းမရပါ။ ပြန်စမ်းပါ။');
+    }
+    _micTimer = Timer(const Duration(seconds: 35), failed);
     final started = await voice.startListening(
+      onFailure: failed,
       language: listenLang,
       pauseFor: const Duration(seconds: 2),
       onResult: (words, isFinal) {
+        if (!_current(id)) return;
         if (target == ActiveMic.myanmar) {
           state = state.copyWith(myanmarText: words);
         } else {
           state = state.copyWith(foreignText: words);
         }
         if (isFinal) {
+          _micTimer?.cancel();
           state = state.copyWith(activeMic: ActiveMic.none);
           if (words.trim().isNotEmpty) {
             translateText(
@@ -384,7 +436,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
           } else if (state.liveModeActive) {
             // Re-open same speaker mic if silence timed out without speech.
             Future.delayed(const Duration(milliseconds: 300), () {
-              if (state.liveModeActive && state.activeMic == ActiveMic.none) {
+              if (_current(id) && state.liveModeActive && state.activeMic == ActiveMic.none) {
                 _startListeningTurn(target);
               }
             });
@@ -393,7 +445,13 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       },
     );
 
+    if (!_current(id)) return;
     if (!started) {
+      _micTimer?.cancel();
+      if (voice.offlineOnly) {
+        failed();
+        return;
+      }
       state = state.copyWith(
         liveModeActive: false,
         activeMic: ActiveMic.none,
@@ -411,12 +469,17 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
 
+    final id = ++_session;
+    _micTimer?.cancel();
     final srcCode = autoDetect
         ? 'auto'
         : (fromMyanmar ? AppLanguages.myanmar.apiCode : state.foreignLang.apiCode);
     final dst = fromMyanmar ? state.foreignLang : AppLanguages.myanmar;
 
     state = state.copyWith(
+      engine: '',
+      lastWasCached: false,
+      lastWasOfflineAi: false,
       isTranslating: true,
       clearError: true,
       myanmarText: fromMyanmar ? trimmed : state.myanmarText,
@@ -426,6 +489,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     try {
       final recent = state.liveTranscript
           .skip(state.liveTranscript.length > 3 ? state.liveTranscript.length - 3 : 0)
+          .where((t) => t.canShare)
           .map((t) => {'source': t.sourceText, 'translated': t.translatedText})
           .toList();
 
@@ -439,10 +503,13 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         includePronunciation: fromMyanmar,
         spokenBurmese: state.spokenBurmese,
         forceOffline: state.offlineModeOnly,
-        recentTurns: recent,
+        recentTurns: state.liveModeActive && !voice.offlineOnly ? recent : const [],
       );
 
+      if (!_current(id)) return;
       final turn = ConversationTurn(
+        canShare: state.liveModeActive && !result.fromOfflineAi &&
+            result.engine != 'Dictionary' && !voice.offlineOnly,
         isFromMyanmar: fromMyanmar,
         sourceText: trimmed,
         translatedText: result.text,
@@ -465,21 +532,25 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         foreignPronunciation: fromMyanmar ? result.pronunciation : null,
         clearPronunciation: !fromMyanmar,
         myanmarText: fromMyanmar ? trimmed : result.text,
+        engine: result.engine ?? '',
         lastWasCached: result.fromCache,
         lastWasOfflineAi: result.fromOfflineAi,
         liveTranscript: updatedTranscript,
       );
 
-      await db.addHistory(
-        HistoryItem(
-          sourceLang: result.detectedLang ?? (fromMyanmar ? 'my' : state.foreignLang.apiCode),
-          targetLang: dst.apiCode,
-          sourceText: trimmed,
-          translatedText: result.text,
-          createdAt: DateTime.now().millisecondsSinceEpoch,
-        ),
-      );
+      if (!api.privateMode && state.contextMode != TranslateContext.medical) {
+        await db.addHistory(
+          HistoryItem(
+            sourceLang: result.detectedLang ?? (fromMyanmar ? 'my' : state.foreignLang.apiCode),
+            targetLang: dst.apiCode,
+            sourceText: trimmed,
+            translatedText: result.text,
+            createdAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+      }
 
+      if (!_current(id)) return;
       // Speak output and wait for completion before Ping-Pong switches mic.
       if (result.text.isNotEmpty) {
         if (fromMyanmar && state.autoSpeakForeign) {
@@ -501,18 +572,25 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         }
       }
 
+      if (!_current(id)) return;
       // Ping-Pong auto-switch to the other speaker if Live Mode is still active!
+      if (state.liveModeActive && voice.offlineOnly && fromMyanmar) {
+        state = state.copyWith(liveModeActive: false,
+          errorMessage: 'နိုင်ငံခြားဘာသာ အသံဖမ်းရန် အွန်လိုင်းလိုပါသည်။ စာရိုက်၍ ဆက်သုံးနိုင်ပါသည်။');
+        return;
+      }
       if (state.liveModeActive) {
         final nextSpeaker =
             fromMyanmar ? ActiveMic.foreign : ActiveMic.myanmar;
         await Future.delayed(const Duration(milliseconds: 350));
-        if (state.liveModeActive) {
+        if (_current(id) && state.liveModeActive) {
           await _startListeningTurn(nextSpeaker);
         }
       } else {
         ads.recordCompletedTurn(isBusy: state.activeMic != ActiveMic.none);
       }
     } catch (e) {
+      if (!_current(id)) return;
       state = state.copyWith(
         isTranslating: false,
         liveModeActive: false,

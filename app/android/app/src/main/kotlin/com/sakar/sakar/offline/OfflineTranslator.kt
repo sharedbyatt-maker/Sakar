@@ -75,12 +75,24 @@ internal class OfflineTranslator(context: Context) {
         activeDownload = work
         worker.execute {
             try {
-                pack.download(
-                    work = work,
-                    onStage = { stage, pct ->
-                        main.post { onProgress(pct, stage) }
-                    },
-                )
+                try {
+                    pack.download(
+                        work = work,
+                        onStage = { stage, pct -> main.post { onProgress(pct, stage) } },
+                    )
+                } catch (timeout: java.net.SocketTimeoutException) {
+                    work.check()
+                    // Use a fresh progress counter when resuming a partial download.
+                    val resumed = ModelPack.Work(pack.downloadSize) { pct, _ ->
+                        main.post { onProgress(pct.coerceAtMost(79), "downloading") }
+                    }
+                    activeDownload = resumed
+                    work.check()
+                    pack.download(
+                        work = resumed,
+                        onStage = { stage, pct -> main.post { onProgress(pct, stage) } },
+                    )
+                }
                 main.post { onDone(null) }
             } catch (_: java.util.concurrent.CancellationException) {
                 main.post { onDone("Cancelled") }

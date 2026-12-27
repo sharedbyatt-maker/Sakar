@@ -15,6 +15,12 @@ if (keystorePropertiesFile.exists()) {
 val hasReleaseKeystore = keystorePropertiesFile.exists() &&
     !keystoreProperties.getProperty("storeFile").isNullOrBlank()
 
+if (!hasReleaseKeystore && gradle.startParameter.taskNames.any {
+        it.contains("bundle", ignoreCase = true) && it.contains("release", ignoreCase = true)
+    }) {
+    throw GradleException("A release bundle requires the Android upload keystore.")
+}
+
 android {
     namespace = "com.sakar.sakar"
     compileSdk = flutter.compileSdkVersion

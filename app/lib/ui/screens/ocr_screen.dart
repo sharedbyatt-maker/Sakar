@@ -41,6 +41,10 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
   Future<void> _pickAndScan(ImageSource source) async {
     setState(() => _error = null);
 
+    if (ref.read(voiceServiceProvider).offlineOnly && OcrService.usesCloudVision(_sourceLang)) {
+      setState(() => _error = 'ဒီဘာသာစကားအတွက် OCR အွန်လိုင်းမုဒ် လိုအပ်ပါတယ်။');
+      return;
+    }
     XFile? picked;
     try {
       picked = await _picker.pickImage(
@@ -178,6 +182,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
     try {
       final ads = ref.read(adServiceProvider);
       final bytes = await File(imagePath).readAsBytes();
+      if (!mounted) return;
       final b64 = base64Encode(bytes);
       final res = await ref.read(translateApiProvider).translateImage(
             imageBase64: b64,
@@ -200,7 +205,8 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
         _isProcessing = false;
       });
       if (res.translated.isNotEmpty) {
-        await ref.read(localDbProvider).addHistory(
+        if (!ref.read(translateApiProvider).privateMode) {
+          await ref.read(localDbProvider).addHistory(
               HistoryItem(
                 sourceLang: _sourceLang.apiCode,
                 targetLang: _targetLang.apiCode,
@@ -209,6 +215,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                 createdAt: DateTime.now().millisecondsSinceEpoch,
               ),
             );
+        }
         ads.recordCompletedTurn(isBusy: false);
       }
     } on TranslateException catch (e) {
@@ -261,7 +268,8 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
         _isProcessing = false;
       });
       if (result.text.isNotEmpty) {
-        await ref.read(localDbProvider).addHistory(
+        if (!ref.read(translateApiProvider).privateMode) {
+          await ref.read(localDbProvider).addHistory(
               HistoryItem(
                 sourceLang: _sourceLang.apiCode,
                 targetLang: _targetLang.apiCode,
@@ -270,6 +278,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                 createdAt: DateTime.now().millisecondsSinceEpoch,
               ),
             );
+        }
         ref.read(adServiceProvider).recordCompletedTurn(isBusy: false);
       }
     } on TranslateException catch (e) {

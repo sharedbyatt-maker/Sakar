@@ -67,12 +67,13 @@ jobs:
       - name: Build Android APK
         env:
           APP_API_TOKEN: ${{ secrets.APP_API_TOKEN }}
-          USE_TEST_ADS: ${{ inputs.use_test_ads == false && 'false' || 'true' }}
+          USE_TEST_ADS: ${{ github.event_name == 'workflow_dispatch' && inputs.use_test_ads == false && 'false' || 'true' }}
         run: |
           if [ -z "$APP_API_TOKEN" ]; then
-            echo "::warning::APP_API_TOKEN secret is not set - translation API calls will be rejected (401)."
+            echo "::error::APP_API_TOKEN required for online release builds."
+            exit 1
           fi
-          flutter build apk --release \
+          flutter build apk --release --build-number="$GITHUB_RUN_NUMBER" \
             --dart-define=WORKER_BASE_URL=https://sakar-api.sharedbyatt.workers.dev \
             --dart-define=APP_API_TOKEN="$APP_API_TOKEN" \
             --dart-define=USE_TEST_ADS="$USE_TEST_ADS"
@@ -89,10 +90,21 @@ jobs:
         env:
           APP_API_TOKEN: ${{ secrets.APP_API_TOKEN }}
         run: |
-          flutter build appbundle --release \
+          flutter build appbundle --release --build-number="$GITHUB_RUN_NUMBER" \
             --dart-define=WORKER_BASE_URL=https://sakar-api.sharedbyatt.workers.dev \
             --dart-define=APP_API_TOKEN="$APP_API_TOKEN" \
             --dart-define=USE_TEST_ADS=false
+
+      - name: Verify upload signature and record bundle checksum
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        run: |
+          set -euo pipefail
+          bundle=build/app/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$bundle"
+          keytool -printcert -jarfile "$bundle" > "$RUNNER_TEMP/signature.txt"
+          grep -q 'SHA256:' "$RUNNER_TEMP/signature.txt"
+          if grep -qi 'Android Debug' "$RUNNER_TEMP/signature.txt"; then exit 1; fi
+          sha256sum "$bundle" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload AAB artifact
         if: env.HAS_RELEASE_KEYSTORE == 'true'

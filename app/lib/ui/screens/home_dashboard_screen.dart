@@ -355,7 +355,7 @@ class HomeDashboardScreen extends ConsumerWidget {
 
           // Recent SQLite translations (2 full cards fit comfortably above dock)
           FutureBuilder<List<HistoryItem>>(
-            future: db.getHistory(),
+            future: db.getHistory(limit: 3),
             builder: (context, snap) {
               final items = (snap.data ?? const <HistoryItem>[]).take(3).toList();
               if (items.isEmpty) {
