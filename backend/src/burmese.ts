@@ -3,7 +3,7 @@
  * adapted from kowinhtike/myanmar-live-translator (MIT).
  */
 
-const WRITTEN_ENDING_RE = /(?:ပါ)?သည်(\s*။|\s*$)/g;
+const WRITTEN_ENDING_RE = /(ပါ|ဖြစ်|ရှိ|လို|သွား|လာ|စား|သောက်|ရွာ|ရ|လုပ်|ပေး|နေ|ပြော)သည်(\s*။|\s*$)/g;
 const REPEAT_UNIT_RE = /([\s\S]{2,40}?)\1{2,}/g;
 
 /**
@@ -24,7 +24,8 @@ export function normalizeMyanmar(text: string): string {
  */
 export function warmBurmese(text: string): string {
   if (!text) return text;
-  return text.replace(WRITTEN_ENDING_RE, "ပါတယ်$1");
+  return text.replace(WRITTEN_ENDING_RE, (_, verb, end) =>
+    (verb === "ပါ" ? "" : verb) + "ပါတယ်" + end);
 }
 
 /**

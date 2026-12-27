@@ -1,3 +1,22 @@
+export function preservesValues(source: string, output: string) {
+  const values = (s: string) => s.normalize("NFKC")
+    .replace(/[၀-၉๐-๙]/g, c => String(c.charCodeAt(0) - (c >= '၀' ? 0x1040 : 0xe50)))
+    .replace(/(\d),(?=\d{3}(?:\D|$))/g, "$1")
+    .match(/[-−]?\d+(?:\.\d+)?/g)?.map(x => x.replace("−","-")).sort() ?? [];
+  const expected = values(source);
+  if (expected.length && expected.join("|") !== values(output).join("|")) return false;
+  for (const currency of ["$", "€", "£", "฿", "¥"]) {
+    if (source.includes(currency) && !output.includes(currency)) return false;
+  }
+  return output.trim().length > 0;
+}
+
+export function checkCompletion(candidate?: {finishReason?: string}) {
+  if (candidate?.finishReason && candidate.finishReason !== "STOP") {
+    throw new Error("incomplete_translation");
+  }
+}
+
 export function shareable(context: string, turns: number): boolean {
   return context !== "medical" && turns === 0;
 }

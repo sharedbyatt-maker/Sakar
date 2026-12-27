@@ -126,7 +126,7 @@ class TranslateApi {
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
     final spFlag = (to == 'my' && !spokenBurmese) ? 'w1' : 's1';
     final key = _cacheKey(
-      'v3:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag',
+      'v4:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag',
       to,
       cleaned,
     );
@@ -204,9 +204,10 @@ class TranslateApi {
   }) async {
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
     final spFlag = (to == 'my' && !spokenBurmese) ? 'w1' : 's1';
-    final dbFromKey = 'v3:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag';
+    final dbFromKey = 'v4:$from:$context:$tone:$speakerGender:$pronFlag:$spFlag';
 
     // 3. L2 Local SQLite cache (0 network, $0 quota)
+    final skipLocal = privateMode || context == 'medical';
     final cacheable = !forceOffline && context != 'medical' && recentTurns.isEmpty;
     final localHit = cacheable ? await _db.getCached(dbFromKey, to, cleaned) : null;
     if (localHit != null && localHit.isNotEmpty) {
@@ -216,7 +217,7 @@ class TranslateApi {
 
     // 3b. Explicit Offline-Only Mode -> run on-device model directly (isolated cache!)
     if (forceOffline || offlineOnly || privateMode) {
-      final offline = await _tryOfflineTranslate(
+      final offline = await _tryOfflineTranslate(skipLocal: skipLocal,
         cleaned: cleaned,
         from: from,
         to: to,
@@ -253,7 +254,7 @@ class TranslateApi {
           )
           .timeout(AppConfig.apiTimeout);
     } catch (_) {
-      final fallback = await _tryOfflineTranslate(
+      final fallback = await _tryOfflineTranslate(skipLocal: skipLocal,
         cleaned: cleaned,
         from: from,
         to: to,
@@ -267,7 +268,7 @@ class TranslateApi {
     }
 
     if ([502, 503, 504].contains(response.statusCode)) {
-      final fallback = await _tryOfflineTranslate(cleaned: cleaned, from: from,
+      final fallback = await _tryOfflineTranslate(skipLocal: skipLocal,cleaned: cleaned, from: from,
         to: to, spokenBurmese: spokenBurmese, spFlag: spFlag);
       if (fallback != null) return fallback;
     }
@@ -304,6 +305,9 @@ class TranslateApi {
       }
     }
 
+    if (!preservesValues(cleaned, translated)) {
+      throw const TranslateException('ဘာသာပြန်စာ မပြည့်စုံပါ။ ပြန်စမ်းပါ။');
+    }
     if (cacheable && !privateMode && map['fallback'] != true && translated.isNotEmpty) {
       final encoded = jsonEncode({
         't': translated,
@@ -327,6 +331,7 @@ class TranslateApi {
   }
 
   Future<TranslateResult?> _tryOfflineTranslate({
+    required bool skipLocal,
     required String cleaned,
     required String from,
     required String to,
@@ -341,10 +346,10 @@ class TranslateApi {
     }
     // Keep offline translations in a separate cache namespace so they never overwrite
     // online Gemini results (which include pronunciation, context, and tone).
-    final offlineDbKey = 'offline:v2:$src:$spFlag';
+    final offlineDbKey = 'offline:v3:$src:$spFlag';
     final offlineMemKey = _cacheKey(offlineDbKey, to, cleaned);
 
-    if (!privateMode) {
+    if (!skipLocal && !privateMode) {
       final memHit = _memoryCache.remove(offlineMemKey);
       if (memHit != null && memHit.isNotEmpty) {
         _memoryCache[offlineMemKey] = memHit;
@@ -377,7 +382,10 @@ class TranslateApi {
         out = BurmeseText.warmBurmese(out);
       }
     }
-    if (privateMode) {
+    if (!preservesValues(cleaned, out)) {
+      throw const TranslateException('ကိန်းဂဏန်း သို့မဟုတ် ငွေကြေး မကိုက်ညီပါ။ မူရင်းကို ပြန်စစ်ပါ။');
+    }
+    if (skipLocal || privateMode) {
       return TranslateResult(
         text: out,
         fromCache: false,
