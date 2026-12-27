@@ -17,6 +17,7 @@ class AdService {
   static const String _kUnderstandDate = 'sakar_understand_quota_date';
   static const String _kUnderstandUsed = 'sakar_understand_quota_used';
   static const String _kUnderstandUnlockMs = 'sakar_understand_unlock_until_ms';
+  static const String _kAdFreeUntilMs = 'sakar_ad_free_until_ms';
 
   final Completer<void> _initCompleter = Completer<void>();
   Future<void> get ready => _initCompleter.future;
@@ -41,6 +42,10 @@ class AdService {
       final prefs = await SharedPreferences.getInstance();
       final count = (prefs.getInt(_kLaunchCount) ?? 0) + 1;
       await prefs.setInt(_kLaunchCount, count);
+      final savedAdFreeMs = prefs.getInt(_kAdFreeUntilMs) ?? 0;
+      if (savedAdFreeMs > DateTime.now().millisecondsSinceEpoch) {
+        _adFreeUntil = DateTime.fromMillisecondsSinceEpoch(savedAdFreeMs);
+      }
       await MobileAds.instance.initialize();
       _loadInterstitial();
       _loadRewarded();
@@ -264,10 +269,36 @@ class AdService {
     return true;
   }
 
+  Future<Duration> remainingAdFree() async {
+    final now = DateTime.now();
+    if (_adFreeUntil != null) {
+      final diff = _adFreeUntil!.difference(now);
+      if (diff > Duration.zero) return diff;
+      _adFreeUntil = null;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final savedMs = prefs.getInt(_kAdFreeUntilMs) ?? 0;
+    if (savedMs <= 0) return Duration.zero;
+    final until = DateTime.fromMillisecondsSinceEpoch(savedMs);
+    final diff = until.difference(now);
+    if (diff > Duration.zero) {
+      _adFreeUntil = until;
+      return diff;
+    }
+    await prefs.remove(_kAdFreeUntilMs);
+    return Duration.zero;
+  }
+
   Future<bool> showRewardedAdFree({required void Function() onGranted}) {
     return showRewarded(
       onEarned: () {
-        _adFreeUntil = DateTime.now().add(AppConfig.rewardedAdFreeDuration);
+        final until = DateTime.now().add(AppConfig.rewardedAdFreeDuration);
+        _adFreeUntil = until;
+        unawaited(
+          SharedPreferences.getInstance().then(
+            (prefs) => prefs.setInt(_kAdFreeUntilMs, until.millisecondsSinceEpoch),
+          ),
+        );
         onGranted();
       },
     );

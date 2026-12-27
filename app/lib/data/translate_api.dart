@@ -339,38 +339,34 @@ class TranslateApi {
     if (src == null || src == to) {
       throw const TranslateException('မူရင်းဘာသာစကားကို ရွေးပေးပါ။');
     }
-    if (privateMode) {
-      final output = await ai.translateOffline(text: cleaned, from: src, to: to);
-      if (output == null || output.trim().isEmpty) return null;
-      return TranslateResult(text: output, fromCache: false, fromOfflineAi: true,
-        detectedLang: src);
-    }
     // Keep offline translations in a separate cache namespace so they never overwrite
     // online Gemini results (which include pronunciation, context, and tone).
     final offlineDbKey = 'offline:v2:$src:$spFlag';
     final offlineMemKey = _cacheKey(offlineDbKey, to, cleaned);
 
-    final memHit = _memoryCache.remove(offlineMemKey);
-    if (memHit != null && memHit.isNotEmpty) {
-      _memoryCache[offlineMemKey] = memHit;
-      final cached = _decodeCached(memHit);
-      return TranslateResult(
-        text: cached.text,
-        detectedLang: src,
-        fromCache: true,
-        fromOfflineAi: true,
-      );
-    }
-    final localHit = await _db.getCached(offlineDbKey, to, cleaned);
-    if (localHit != null && localHit.isNotEmpty) {
-      _rememberInMemory(offlineMemKey, localHit);
-      final cached = _decodeCached(localHit);
-      return TranslateResult(
-        text: cached.text,
-        detectedLang: src,
-        fromCache: true,
-        fromOfflineAi: true,
-      );
+    if (!privateMode) {
+      final memHit = _memoryCache.remove(offlineMemKey);
+      if (memHit != null && memHit.isNotEmpty) {
+        _memoryCache[offlineMemKey] = memHit;
+        final cached = _decodeCached(memHit);
+        return TranslateResult(
+          text: cached.text,
+          detectedLang: src,
+          fromCache: true,
+          fromOfflineAi: true,
+        );
+      }
+      final localHit = await _db.getCached(offlineDbKey, to, cleaned);
+      if (localHit != null && localHit.isNotEmpty) {
+        _rememberInMemory(offlineMemKey, localHit);
+        final cached = _decodeCached(localHit);
+        return TranslateResult(
+          text: cached.text,
+          detectedLang: src,
+          fromCache: true,
+          fromOfflineAi: true,
+        );
+      }
     }
 
     var out = await ai.translateOffline(text: cleaned, from: src, to: to);
@@ -381,7 +377,14 @@ class TranslateApi {
         out = BurmeseText.warmBurmese(out);
       }
     }
-    if (privateMode) return TranslateResult(text: out, fromCache: false, fromOfflineAi: true, detectedLang: src);
+    if (privateMode) {
+      return TranslateResult(
+        text: out,
+        fromCache: false,
+        fromOfflineAi: true,
+        detectedLang: src,
+      );
+    }
     final encoded = jsonEncode({'t': out});
     _rememberInMemory(offlineMemKey, encoded);
     await _db.putCached(offlineDbKey, to, cleaned, encoded);

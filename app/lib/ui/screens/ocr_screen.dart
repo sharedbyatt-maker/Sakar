@@ -256,10 +256,16 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
           ),
         );
       }
+      final st = ref.read(translatorControllerProvider);
       final result = await ref.read(translateApiProvider).translate(
             text: clipped,
             from: _sourceLang.apiCode,
             to: _targetLang.apiCode,
+            context: st.contextMode.apiValue,
+            tone: st.toneMode,
+            speakerGender: st.speakerGender,
+            spokenBurmese: st.spokenBurmese,
+            forceOffline: st.offlineModeOnly,
           );
       if (!mounted) return;
       setState(() {

@@ -112,6 +112,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final liveActive = ref.watch(
       translatorControllerProvider.select((s) => s.liveModeActive),
     );
+    final offlineOnly = ref.watch(
+      translatorControllerProvider.select((s) => s.offlineModeOnly),
+    );
+    final privateMode = ref.watch(
+      translatorControllerProvider.select((s) => s.privateMode),
+    );
 
     final screens = [
       HomeDashboardScreen(
@@ -120,8 +126,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
         onOpenType: () => _selectTab(2),
         onOpenPhrasebook: () => _selectTab(3),
       ),
-      OcrScreen(key: ValueKey((ref.watch(translatorControllerProvider).offlineModeOnly, ref.read(translateApiProvider).privateMode))),
-      LiveScreen(key: ValueKey('live-${ref.read(translateApiProvider).privateMode}')),
+      OcrScreen(key: ValueKey((offlineOnly, privateMode))),
+      LiveScreen(key: ValueKey('live-$privateMode')),
       const PhrasebookScreen(),
       const SettingsScreen(),
     ];

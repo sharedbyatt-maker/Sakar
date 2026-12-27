@@ -43,6 +43,7 @@ Images/
 # Local secrets
 *TOKEN*.txt
 *.secret
+Key.zip
 .env
 .dev.vars
 

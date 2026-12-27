@@ -539,8 +539,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  void _showAboutSheet() {
+  Future<void> _showAboutSheet() async {
     HapticFeedback.selectionClick();
+    final prefs = await SharedPreferences.getInstance();
+    final fwErrors = prefs.getInt('diagnostics_framework') ?? 0;
+    final asyncErrors = prefs.getInt('diagnostics_async') ?? 0;
+    if (!mounted) return;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -548,60 +552,64 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => const SafeArea(
+      builder: (_) => SafeArea(
         child: Padding(
-          padding: EdgeInsets.fromLTRB(20, 10, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _SheetHandle(),
-                SizedBox(height: 14),
-                Text(
-                  'Sakar · v1.0.0',
+                const _SheetHandle(),
+                const SizedBox(height: 14),
+                const Text(
+                  'Sakar · v1.0.1',
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
                     color: SakarColors.textPrimary,
                   ),
                 ),
-                SizedBox(height: 2),
-                Text(
+                const SizedBox(height: 2),
+                const Text(
                   'Open-Source Licenses & Credits',
                   style: TextStyle(
                     fontSize: 12.5,
                     color: SakarColors.textSecondary,
                   ),
                 ),
-                SizedBox(height: 14),
-                _LicenseLine(
+                const SizedBox(height: 14),
+                const _LicenseLine(
                   title: 'Privacy Policy',
                   detail: 'https://sakar-api.sharedbyatt.workers.dev/privacy',
                 ),
-                _LicenseLine(
+                const _LicenseLine(
                   title: 'MBoard Integration Architecture',
                   detail: 'MIT License · github.com/eimg/mboard',
                 ),
-                _LicenseLine(
+                const _LicenseLine(
                   title: 'Nara Mini v1 (Offline Burmese TTS)',
                   detail: 'Apache License 2.0 · YeeNyunn/nara-mini-v1',
                 ),
-                _LicenseLine(
+                const _LicenseLine(
                   title: 'Freococo Myanmar ASR & Translator 210M Pro',
                   detail: 'Apache License 2.0 · huggingface.co/freococo',
                 ),
-                _LicenseLine(
+                const _LicenseLine(
                   title: 'Silero VAD & ONNX Runtime',
                   detail: 'MIT License · Microsoft / Silero',
                 ),
-                _LicenseLine(
+                const _LicenseLine(
                   title: 'SentencePiece & CMUdict',
                   detail: 'Apache 2.0 / BSD Notice · Google / CMU',
                 ),
-                _LicenseLine(
+                const _LicenseLine(
                   title: 'Plus Jakarta Sans & Noto Sans Myanmar',
                   detail: 'SIL Open Font License 1.1 · Google Fonts',
+                ),
+                _LicenseLine(
+                  title: 'Local Diagnostics',
+                  detail: 'Flutter: $fwErrors · Async: $asyncErrors',
                 ),
               ],
             ),
@@ -634,12 +642,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   : 'အသံ ၄ မျိုး ရွေးဒေါင်းနိုင် · 56 MB';
 
           final packCount = status.mlKitPacks.length;
+          final missingLangPack = status.translatorReady &&
+              state.foreignLang.apiCode != 'en' &&
+              !status.mlKitPacks.contains(state.foreignLang.apiCode);
           final translatorSubtitle = model.downloadingTranslator
               ? '${_translatorStageLabel(model.translatorStage)} ${model.translatorPercent}%'
-              : status.translatorReady
-                  ? (state.offlineModeOnly ? 'Offline Mode ဖွင့်ထား' : 'အဆင်သင့်') +
-                      (packCount > 0 ? ' · +$packCount ဘာသာ' : '')
-                  : 'ဘာသာစကား Pack များ ဒေါင်းရန်';
+              : missingLangPack
+                  ? '${state.foreignLang.burmeseName} Offline Pack ဒေါင်းရန် လိုပါတယ်'
+                  : status.translatorReady
+                      ? (state.offlineModeOnly
+                              ? 'Offline Mode ဖွင့်ထား'
+                              : 'အဆင်သင့်') +
+                          (packCount > 0 ? ' · +$packCount ဘာသာ' : '')
+                      : 'ဘာသာစကား Pack များ ဒေါင်းရန်';
 
           return ListView(
             padding: const EdgeInsets.fromLTRB(
@@ -663,45 +678,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               const SizedBox(height: 18),
 
-              if (ai.isSupported)
-                SwitchListTile(
-                  title: const Text('သီးသန့် စကားပြောမုဒ်'),
-                  subtitle: Text(status.translatorReady
-                      ? 'ဖုန်းထဲမှာပဲ ဘာသာပြန်မည်။ မှတ်တမ်းမသိမ်းပါ။ App ပြန်ဖွင့်လျှင် မုဒ်ပိတ်မည်။'
-                      : 'Offline ဘာသာပြန် Pack ကို အရင်ဒေါင်းပါ။'),
-                  value: ref.read(translateApiProvider).privateMode,
-                  onChanged: status.translatorReady || ref.read(translateApiProvider).privateMode
-                      ? ctrl.setPrivate : null,
-                ),
-              ListTile(
-                leading: const Icon(Icons.menu_book),
-                title: const Text('ကိုယ်ပိုင်အဘိဓာန်'),
-                subtitle: Text('မြန်မာ ⇄ ${state.foreignLang.burmeseName}'),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => const DictionaryScreen())),
-              ),
-              if (ai.isSupported && status.translatorReady &&
-                  state.foreignLang.apiCode != 'en' &&
-                  !status.mlKitPacks.contains(state.foreignLang.apiCode))
-                ListTile(
-                  leading: const Icon(Icons.download_outlined),
-                  title: Text('${state.foreignLang.burmeseName} Offline Pack လိုအပ်ပါတယ်'),
-                  subtitle: const Text('အောက်ရှိ Offline ဘာသာပြန်ကို နှိပ်ပြီး ဒေါင်းပါ။'),
-                ),
-
-              ListTile(
-                leading: const Icon(Icons.monitor_heart_outlined),
-                title: const Text('စက်တွင်း အမှားမှတ်တမ်း'),
-                onTap: () async {
-                  final prefs = await SharedPreferences.getInstance();
-                  if (!context.mounted) return;
-                  showDialog<void>(context: context, builder: (ctx) => AlertDialog(
-                    title: const Text('App အမှား အရေအတွက်'),
-                    content: Text("Flutter · ${prefs.getInt('diagnostics_framework') ?? 0}\nAsync · ${prefs.getInt('diagnostics_async') ?? 0}"),
-                    actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ပိတ်မည်'))],
-                  ));
-                },
-              ),
               // 1. Voice & Translation
               const _SectionLabel('အသံနှင့် ဘာသာပြန်'),
               const SizedBox(height: 8),
@@ -796,6 +772,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ],
                     ),
                   ),
+                  const Divider(height: 1, indent: 56, endIndent: 16),
+                  _NavRow(
+                    icon: Icons.menu_book_outlined,
+                    title: 'ကိုယ်ပိုင်အဘိဓာန်',
+                    subtitle: 'မြန်မာ ⇄ ${state.foreignLang.burmeseName}',
+                    badgeText: 'ဖွင့်မယ်',
+                    badgeActive: false,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const DictionaryScreen(),
+                        ),
+                      );
+                    },
+                  ),
                 ],
               ),
 
@@ -854,6 +846,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         HapticFeedback.selectionClick();
                         _openTranslatorSheet();
                       },
+                    ),
+                    const Divider(height: 1, indent: 56, endIndent: 16),
+                    _IconToggleRow(
+                      icon: Icons.lock_outline_rounded,
+                      title: 'သီးသန့် စကားပြောမုဒ်',
+                      subtitle: status.translatorReady
+                          ? 'ဖုန်းထဲမှာပဲ ဘာသာပြန် · မှတ်တမ်းမသိမ်းပါ'
+                          : 'Offline ဘာသာပြန် Pack အရင်ဒေါင်းပါ',
+                      value: state.privateMode,
+                      onChanged: (status.translatorReady || state.privateMode)
+                          ? (v) {
+                              HapticFeedback.selectionClick();
+                              ctrl.setPrivate(v);
+                            }
+                          : (_) {},
                     ),
                   ],
                 ),
@@ -962,6 +969,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ],
                     ),
                   ),
+                  const Divider(height: 1, indent: 56, endIndent: 16),
+                  _NavRow(
+                    icon: Icons.menu_book_outlined,
+                    title: 'ကိုယ်ပိုင်အဘိဓာန်',
+                    subtitle: 'မြန်မာ ⇄ ${state.foreignLang.burmeseName}',
+                    badgeText: 'ဖွင့်မယ်',
+                    badgeActive: false,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const DictionaryScreen(),
+                        ),
+                      );
+                    },
+                  ),
                 ],
               ),
 
@@ -974,7 +997,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     child: Text(
-                      'Sakar · v1.0.0',
+                      'Sakar · v1.0.1',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,

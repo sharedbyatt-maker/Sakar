@@ -36,7 +36,7 @@ const LANG_NAMES: Record<string, string> = {
 };
 
 const PRIMARY_CACHE_TTL_SECONDS = 60 * 60 * 24 * 90; // 90 days
-const FALLBACK_CACHE_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
+const FALLBACK_CACHE_TTL_SECONDS = 60 * 10; // 10 minutes so primary provider recovers quickly
 const EDGE_CACHE_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days in Cloudflare Edge Cache
 const MAX_BODY_BYTES = 12288;
 const MAX_OCR_BODY_BYTES = 3 * 1024 * 1024; // 3 MB base64 image payload
@@ -1001,24 +1001,35 @@ export default {
     // 6. L2 Shared KV cache lookup (0 KV writes on hit)
     const cached = shared ? await env.TRANSLATE_CACHE.get(preferredKey) : null;
     if (cached !== null) {
-      ctx.waitUntil(
-        edgeCache.put(
-          preferredEdgeReq,
-          new Response(cached, {
-            headers: { "Cache-Control": `public, max-age=${EDGE_CACHE_TTL_SECONDS}` },
-          })
-        )
-      );
+      let parsedFallback = false;
+      let parsedBody: Record<string, unknown> | null = null;
       try {
         const parsed = JSON.parse(cached) as {
           translated: string;
           pronunciation?: string;
           detectedLang?: string;
+          fallback?: boolean;
         };
-        return jsonResponse({ ...parsed, cached: true, chars: 0 });
+        parsedFallback = parsed.fallback === true;
+        parsedBody = parsed;
       } catch {
-        return jsonResponse({ translated: cached, cached: true, chars: 0 });
+        parsedBody = null;
       }
+      const hitEdgeTtl = parsedFallback
+        ? FALLBACK_CACHE_TTL_SECONDS
+        : EDGE_CACHE_TTL_SECONDS;
+      ctx.waitUntil(
+        edgeCache.put(
+          preferredEdgeReq,
+          new Response(cached, {
+            headers: { "Cache-Control": `public, max-age=${hitEdgeTtl}` },
+          })
+        )
+      );
+      if (parsedBody) {
+        return jsonResponse({ ...parsedBody, cached: true, chars: 0 });
+      }
+      return jsonResponse({ translated: cached, cached: true, chars: 0 });
     }
 
     // 7. Per-IP daily character budget (in-memory per isolate -> 0 KV writes)
@@ -1069,14 +1080,17 @@ export default {
     }
 
     // 9. Store in Edge Cache + at most ONE KV entry per unique translation
+    const isFallback = actualProvider !== preferred;
     const actualKey = preferredKey;
     const actualEdgeReq = new Request(`https://cache.sakar.internal/${actualKey}`);
-    const kvTtl =
-      actualProvider === "gemini" || actualProvider === "azure"
-        ? PRIMARY_CACHE_TTL_SECONDS
-        : FALLBACK_CACHE_TTL_SECONDS;
+    const edgeTtl = isFallback
+      ? FALLBACK_CACHE_TTL_SECONDS
+      : EDGE_CACHE_TTL_SECONDS;
+    const kvTtl = isFallback
+      ? FALLBACK_CACHE_TTL_SECONDS
+      : PRIMARY_CACHE_TTL_SECONDS;
     const cachePayload = JSON.stringify({
-      fallback: actualProvider !== preferred,
+      fallback: isFallback,
       translated,
       ...(pronunciation ? { pronunciation } : {}),
       ...(detectedLang ? { detectedLang } : {}),
@@ -1087,7 +1101,7 @@ export default {
         edgeCache.put(
           actualEdgeReq,
           new Response(cachePayload, {
-            headers: { "Cache-Control": `public, max-age=${EDGE_CACHE_TTL_SECONDS}` },
+            headers: { "Cache-Control": `public, max-age=${edgeTtl}` },
           })
         ),
         env.TRANSLATE_CACHE.put(actualKey, cachePayload, {

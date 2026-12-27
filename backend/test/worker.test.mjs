@@ -10,13 +10,18 @@ const {default: worker} = await import('../src/index.ts');
 
 function fixture() {
   const kv = new Map();
-  const stats = {runs: 0, charges: 0, reads: 0};
-  globalThis.caches = {default: {match: async () => undefined, put: async () => {}}};
+  const stats = {runs: 0, charges: 0, reads: 0, lastTtl: undefined, lastEdgeCacheControl: ''};
+  globalThis.caches = {default: {match: async () => undefined, put: async (_req, res) => {
+    stats.lastEdgeCacheControl = res.headers.get('Cache-Control') ?? '';
+  }}};
   const env = {
     APP_API_TOKEN: crypto.randomUUID(),
     TRANSLATE_CACHE: {
       get: async k => {stats.reads++; return kv.get(k) ?? null;},
-      put: async (k,v) => kv.set(k,v),
+      put: async (k,v,opts) => {
+        stats.lastTtl = opts?.expirationTtl;
+        kv.set(k,v);
+      },
     },
     MONTHLY_QUOTA: {idFromName: x=>x, get:()=>({fetch:async()=>{
       stats.charges++; return new Response(null,{status:204});
@@ -48,6 +53,8 @@ test('fallback hits the same cache key and only bills once', async () => {
   assert.equal((await (await send()).json()).cached,true);
   assert.equal(stats.runs,2);
   assert.equal(stats.charges,1);
+  assert.equal(stats.lastTtl,600);
+  assert.equal(stats.lastEdgeCacheControl,'public, max-age=600');
   assert.equal(kv.size,1);
 });
 test('medical and recent turns bypass both shared reads and writes', async () => {

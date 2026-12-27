@@ -66,6 +66,7 @@ class TranslatorState {
   final bool lastWasOfflineAi;
   final bool preferOfflineBurmeseMic;
   final bool offlineModeOnly;
+  final bool privateMode;
   final bool offlineBurmeseVoiceReady;
   final bool offlineBurmeseAsrReady;
   final bool offlineTranslatorReady;
@@ -94,6 +95,7 @@ class TranslatorState {
     this.lastWasOfflineAi = false,
     this.preferOfflineBurmeseMic = true,
     this.offlineModeOnly = false,
+    this.privateMode = false,
     this.offlineBurmeseVoiceReady = false,
     this.offlineBurmeseAsrReady = false,
     this.offlineTranslatorReady = false,
@@ -125,6 +127,7 @@ class TranslatorState {
     bool? lastWasOfflineAi,
     bool? preferOfflineBurmeseMic,
     bool? offlineModeOnly,
+    bool? privateMode,
     bool? offlineBurmeseVoiceReady,
     bool? offlineBurmeseAsrReady,
     bool? offlineTranslatorReady,
@@ -156,6 +159,7 @@ class TranslatorState {
       preferOfflineBurmeseMic:
           preferOfflineBurmeseMic ?? this.preferOfflineBurmeseMic,
       offlineModeOnly: offlineModeOnly ?? this.offlineModeOnly,
+      privateMode: privateMode ?? this.privateMode,
       offlineBurmeseVoiceReady:
           offlineBurmeseVoiceReady ?? this.offlineBurmeseVoiceReady,
       offlineBurmeseAsrReady:
@@ -210,6 +214,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     clearTexts();
     clearTranscript();
     await stopLiveMode();
+    state = state.copyWith(privateMode: enabled);
   }
 
   TranslatorController({
@@ -245,6 +250,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     final preferOfflineMyMic =
         prefs.getBool('prefer_offline_my_mic') ?? true;
     final offlineOnly = prefs.getBool('offline_mode_only') ?? false;
+    final remainingAdFree = await ads.remainingAdFree();
     api.offlineOnly = offlineOnly;
     voice.offlineOnly = offlineOnly;
     voice.preferOfflineBurmeseMic = preferOfflineMyMic;
@@ -258,7 +264,16 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       burmeseFontSize: fontSize,
       preferOfflineBurmeseMic: preferOfflineMyMic,
       offlineModeOnly: offlineOnly,
+      adFreeActive: remainingAdFree > Duration.zero,
     );
+    if (remainingAdFree > Duration.zero) {
+      _adFreeTimer?.cancel();
+      _adFreeTimer = Timer(remainingAdFree, () {
+        if (mounted) {
+          state = state.copyWith(adFreeActive: false);
+        }
+      });
+    }
     unawaited(refreshOfflineStatus());
   }
 

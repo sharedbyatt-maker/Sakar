@@ -41,5 +41,18 @@ void main() {
       await ads.consumeUnderstandUse();
       expect(await ads.canUseUnderstand(), isTrue);
     });
+
+    test('Ad-free reward persists across fresh AdService instances', () async {
+      final futureMs = DateTime.now()
+          .add(const Duration(minutes: 25))
+          .millisecondsSinceEpoch;
+      SharedPreferences.setMockInitialValues({
+        'sakar_ad_free_until_ms': futureMs,
+      });
+      final ads = AdService();
+      final remaining = await ads.remainingAdFree();
+      expect(remaining.inMinutes, greaterThanOrEqualTo(23));
+      expect(ads.isAdFree, isTrue);
+    });
   });
 }
