@@ -141,11 +141,54 @@ test('glossary injects preferred terms into prompt, bypasses shared cache, and v
 
   const ok = await send({
     text: 'ဒီနေ့ အချိန်ပို ရှိတယ်။',
-    glossary: [{source: 'အချိန်ပို', target: 'OT'}],
+    glossary: [{source: 'အချိန်ပို\nLine2', target: 'OT\r\nShift'}],
   });
   assert.equal(ok.status, 200);
   assert.equal((await ok.json()).translated, 'Today I have OT.');
-  assert.match(capturedPrompt, /အချိန်ပို => OT/);
+  assert.match(capturedPrompt, /အချိန်ပို Line2 => OT Shift/);
   assert.equal(stats.reads, 0);
   assert.equal(kv.size, 0);
+});
+
+test('ocr-translate normalizes detectedLang and omits unsupported codes', async () => {
+  const {env} = fixture();
+  env.GEMINI_API_KEY = 'test-key';
+  const originalFetch = globalThis.fetch;
+  let mockDetected = 'zh';
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates: [{
+      finishReason: 'STOP',
+      content: {
+        parts: [{
+          text: JSON.stringify({
+            extracted: '你好',
+            translated: 'မင်္ဂလာပါ',
+            detectedLang: mockDetected,
+          }),
+        }],
+      },
+    }],
+  }), {status: 200, headers: {'Content-Type': 'application/json'}});
+
+  const makeReq = () => new Request('https://example.invalid/v1/ocr-translate', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-App-Token': env.APP_API_TOKEN},
+    body: JSON.stringify({from: 'auto', to: 'my', imageBase64: 'YWJj'}),
+  });
+
+  try {
+    mockDetected = 'zh';
+    const zhRes = await (await worker.fetch(makeReq(), env, {waitUntil: () => {}})).json();
+    assert.equal(zhRes.detectedLang, 'zh-Hans');
+
+    mockDetected = 'ko';
+    const koRes = await (await worker.fetch(makeReq(), env, {waitUntil: () => {}})).json();
+    assert.equal(koRes.detectedLang, undefined);
+
+    mockDetected = 'mixed';
+    const mixedRes = await (await worker.fetch(makeReq(), env, {waitUntil: () => {}})).json();
+    assert.equal(mixedRes.detectedLang, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

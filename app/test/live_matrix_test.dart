@@ -447,6 +447,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 120));
     expect(voice.mic, 'en');
     await ctrl.stopLiveMode();
+    // Exiting LIVE with liveSoundMuted still persisted must NOT silence manual mode TTS.
+    await ctrl.translateText(text: 'မင်္ဂလာပါ', fromMyanmar: true);
+    await tester.pump();
+    expect(voice.spoken, 1);
     ctrl.dispose();
   });
 
@@ -468,6 +472,25 @@ void main() {
     expect(res.text, 'I have OT today.');
     expect(sentBody?['glossary'], [
       {'source': 'အချိန်ပို', 'target': 'OT'},
+    ]);
+
+    api.dictionary['term:en:my:OT'] = 'အချိန်ပို';
+    sentBody = null;
+    await api.translate(
+      text: 'I stayed at a hotel, not work.',
+      from: 'en',
+      to: 'my',
+    );
+    expect(sentBody?['glossary'], isNull);
+
+    sentBody = null;
+    await api.translate(
+      text: 'I have OT today.',
+      from: 'en',
+      to: 'my',
+    );
+    expect(sentBody?['glossary'], [
+      {'source': 'OT', 'target': 'အချိန်ပို'},
     ]);
   });
 }

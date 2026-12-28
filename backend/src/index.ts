@@ -255,6 +255,16 @@ function mapLangCode(code: string): string {
   return code;
 }
 
+function normalizeDetectedLang(raw?: string): string | undefined {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return undefined;
+  const lower = trimmed.toLowerCase();
+  const mapped = mapLangCode(
+    lower === "zh-hans" ? "zh-Hans" : lower === "zh-cn" ? "zh-CN" : lower
+  );
+  return SUPPORTED_LANGS.has(mapped) ? mapped : undefined;
+}
+
 function toWorkersAiLang(code: string): string {
   return code === "zh-Hans" ? "zh" : code;
 }
@@ -507,7 +517,7 @@ async function translateWithGemini(
     return {
       translated: stripOuterQuotes(parsed.translated ?? ""),
       pronunciation: (parsed.pronunciation ?? "").trim() || undefined,
-      detectedLang: (parsed.detectedLang ?? "").trim() || undefined,
+      detectedLang: normalizeDetectedLang(parsed.detectedLang),
     };
   }
 
@@ -637,7 +647,7 @@ async function ocrAndTranslateWithGemini(
   return {
     extracted: (parsed.extracted ?? "").trim(),
     translated: (parsed.translated ?? "").trim(),
-    detectedLang: (parsed.detectedLang ?? "").trim() || undefined,
+    detectedLang: normalizeDetectedLang(parsed.detectedLang),
   };
 }
 
@@ -1045,8 +1055,8 @@ export default {
     const glossary = Array.isArray(payload.glossary)
       ? payload.glossary
           .map((g) => ({
-            source: (g.source ?? "").trim().slice(0, 80),
-            target: (g.target ?? "").trim().slice(0, 120),
+            source: (g.source ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 80),
+            target: (g.target ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 120),
           }))
           .filter((g) => g.source.length > 0 && g.target.length > 0)
           .slice(0, 20)

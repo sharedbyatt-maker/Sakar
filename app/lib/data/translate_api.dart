@@ -122,7 +122,6 @@ class TranslateApi {
     if (dictionary.isEmpty || text.isEmpty) return const [];
     final prefix = from == 'auto' ? null : 'term:$from:$to:';
     final suffix = ':$to:';
-    final lowerText = text.toLowerCase();
     final asciiRe = RegExp(r'^[\x00-\x7F]+$');
     final matches = <Map<String, String>>[];
     for (final entry in dictionary.entries) {
@@ -144,7 +143,10 @@ class TranslateApi {
       if (source == null || source.isEmpty) continue;
       final isLatin = from == 'en' || asciiRe.hasMatch(source);
       final hit = isLatin
-          ? lowerText.contains(source.toLowerCase())
+          ? RegExp(
+              '(?<![A-Za-z0-9_])${RegExp.escape(source)}(?![A-Za-z0-9_])',
+              caseSensitive: false,
+            ).hasMatch(text)
           : text.contains(source);
       if (hit) {
         matches.add({'source': source, 'target': target});

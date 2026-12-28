@@ -727,10 +727,10 @@ class TranslatorController extends StateNotifier<TranslatorState> {
 
       if (!_current(id)) return;
       // Speak output and wait for completion before Ping-Pong switches mic.
-      if (!state.liveSoundMuted &&
-          result.text.isNotEmpty &&
-          (state.liveModeActive ||
-              (state.autoSpeakForeign &&
+      if (result.text.isNotEmpty &&
+          ((state.liveModeActive && !state.liveSoundMuted) ||
+              (!state.liveModeActive &&
+                  state.autoSpeakForeign &&
                   (fromMyanmar || state.offlineBurmeseVoiceReady)))) {
         phase = TurnPhase.speaking;
         try {

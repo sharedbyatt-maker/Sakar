@@ -217,7 +217,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    'အသံထွက်',
+                    'LIVE အသံထွက်',
                     style: TextStyle(
                       fontSize: 12,
                       color: SakarColors.textSecondary,
