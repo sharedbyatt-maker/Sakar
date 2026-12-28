@@ -30,6 +30,7 @@ class VoiceService {
       (_localUntil?.isAfter(DateTime.now()) ?? false);
   int _speechEpoch = 0;
   int _listenEpoch = 0;
+  bool _sttJustCancelled = false;
   bool offlineOnly = false;
   bool preferOfflineBurmeseMic = true;
 
@@ -173,6 +174,12 @@ class VoiceService {
       final ready = await ensureReady();
       if (!ready || offlineOnly || epoch != _listenEpoch) return false;
 
+      if (Platform.isAndroid && _sttJustCancelled) {
+        _sttJustCancelled = false;
+        await Future.delayed(const Duration(milliseconds: 120));
+        if (epoch != _listenEpoch) return false;
+      }
+
       _stt.statusListener = (status) {
         if (epoch == _listenEpoch) onStatus?.call(status);
       };
@@ -189,7 +196,7 @@ class VoiceService {
           listenFor: const Duration(seconds: 90),
           pauseFor: pauseFor,
           partialResults: true,
-          cancelOnError: true,
+          cancelOnError: false,
           listenMode: ListenMode.dictation,
         ),
         onResult: (result) {
@@ -217,6 +224,7 @@ class VoiceService {
       await _offlineAi?.cancelBurmeseAsr();
     }
     if (_stt.isListening) {
+      _sttJustCancelled = true;
       try {
         await _stt.cancel();
       } on PlatformException {

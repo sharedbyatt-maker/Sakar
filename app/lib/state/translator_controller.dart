@@ -206,6 +206,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
   Timer? _micTimer;
   TurnPhase phase = TurnPhase.idle;
   int _translationFailures = 0;
+  String _pendingSpeech = '';
+  ActiveMic _pendingTarget = ActiveMic.none;
   Future<void> _silence() async {
     await Future.wait([voice.stopListening(), voice.stopSpeaking()]);
   }
@@ -350,6 +352,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
   }
 
   void clearTexts() {
+    _pendingSpeech = '';
+    _pendingTarget = ActiveMic.none;
     state = state.copyWith(
       foreignText: '',
       myanmarText: '',
@@ -405,6 +409,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     _session++;
     phase = TurnPhase.idle;
     _translationFailures = 0;
+    _pendingSpeech = '';
+    _pendingTarget = ActiveMic.none;
     _micTimer?.cancel();
     state = state.copyWith(liveModeActive: false, activeMic: ActiveMic.none,
       isTranslating: false);
@@ -416,7 +422,23 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       await stopLiveMode();
     }
     if (state.activeMic == target) {
-      await stopLiveMode();
+      final pending = _pendingTarget == target ? _pendingSpeech.trim() : '';
+      _session++;
+      phase = TurnPhase.idle;
+      _translationFailures = 0;
+      _pendingSpeech = '';
+      _pendingTarget = ActiveMic.none;
+      _micTimer?.cancel();
+      state = state.copyWith(activeMic: ActiveMic.none, isTranslating: false);
+      await _silence();
+      if (pending.isNotEmpty) {
+        unawaited(
+          translateText(
+            text: pending,
+            fromMyanmar: target == ActiveMic.myanmar,
+          ),
+        );
+      }
       return;
     }
     await _startListeningTurn(target);
@@ -432,6 +454,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     final my = target == ActiveMic.myanmar;
     final lang = my ? AppLanguages.myanmar : state.foreignLang;
     phase = prefix.isEmpty ? TurnPhase.listening : TurnPhase.continuing;
+    _pendingTarget = target;
+    _pendingSpeech = prefix;
     state = state.copyWith(activeMic: target, clearError: true, isTranslating: false);
     var ended = false;
     final pause = LiveTurn.pauseFor(lang.apiCode, continuing: prefix.isNotEmpty);
@@ -441,6 +465,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     final elapsed = Stopwatch()..start();
 
     void commit(String words) {
+      _pendingSpeech = '';
+      _pendingTarget = ActiveMic.none;
       unawaited(translateText(text: words, fromMyanmar: my));
     }
 
@@ -450,17 +476,29 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       _micTimer?.cancel();
       state = state.copyWith(activeMic: ActiveMic.none);
       final live = state.liveModeActive;
+      final permanent = error != null && (error.contains('permission') ||
+          error.contains('language_unavailable') || error.contains('language_not_supported') ||
+          error.contains('unsupported'));
       final silence = error == null || error.contains('no_match') ||
           error.contains('speech_timeout');
-      // Some recognizers send done/no-match after a usable partial, without a final.
-      // Never use a partial on explicit cancellation, network or permission errors.
-      final piece = words.trim().isEmpty && silence ? partial : words.trim();
+      // Salvage partial text on silence or transient recognizer hiccups
+      // (e.g. Android error_client / error_busy / recognition).
+      final piece = words.trim().isNotEmpty ? words.trim() : (!permanent ? partial : '');
       final combined = LiveTurn.join(prefix, piece, lang.apiCode);
+      final maxSegments = my ? 5 : (live ? 10 : 12);
       if (piece.isNotEmpty) {
         final boundary = words.trim().isEmpty || elapsed.elapsed.inSeconds >= 27 ||
             (elapsed.elapsedMilliseconds < 1200 && partial.isNotEmpty);
-        if (live && segments < 5 && !LiveTurn.terminal(combined) &&
-            (boundary || LiveTurn.incomplete(combined, lang.apiCode))) {
+        final shouldContinueForeignManual = !my && !live;
+        final shouldContinueForeignLive = !my && live && !LiveTurn.terminal(combined);
+        final shouldContinueBurmeseLive = my && live && !LiveTurn.terminal(combined) &&
+            (boundary || LiveTurn.incomplete(combined, lang.apiCode));
+        if (segments < maxSegments &&
+            (shouldContinueForeignManual ||
+                shouldContinueForeignLive ||
+                shouldContinueBurmeseLive)) {
+          _pendingTarget = target;
+          _pendingSpeech = combined;
           state = my ? state.copyWith(myanmarText: combined) : state.copyWith(foreignText: combined);
           unawaited(_startListeningTurn(target, prefix: combined, segments: segments + 1));
         } else {
@@ -468,13 +506,10 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         }
         return;
       }
-      if (prefix.isNotEmpty && silence && partial.isEmpty) {
+      if (prefix.isNotEmpty && (silence || !permanent)) {
         commit(prefix);
         return;
       }
-      final permanent = error != null && (error.contains('permission') ||
-          error.contains('language_unavailable') || error.contains('language_not_supported') ||
-          error.contains('unsupported'));
       if (live && !permanent && failures < (silence ? 5 : 3)) {
         phase = TurnPhase.recovering;
         _micTimer = Timer(Duration(milliseconds: 300 * (failures + 1)), () {
@@ -522,6 +557,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         partial = words.trim();
         watchdog(awaitingFinal ? const Duration(milliseconds: 1300) : const Duration(seconds: 100));
         final preview = LiveTurn.join(prefix, partial, lang.apiCode);
+        _pendingTarget = target;
+        _pendingSpeech = preview;
         state = my ? state.copyWith(myanmarText: preview)
                    : state.copyWith(foreignText: preview);
       },
@@ -530,7 +567,10 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     if (!started) {
       finish('', error: voice.offlineOnly ? 'unsupported' : 'start_failed');
     } else if (prefix.isNotEmpty && !hearing && !awaitingFinal) {
-      watchdog(pause);
+      final grace = (!my && !LiveTurn.incomplete(prefix, lang.apiCode))
+          ? LiveTurn.continuationGrace(lang.apiCode, live: state.liveModeActive)
+          : pause;
+      watchdog(grace);
     }
   }
 

@@ -24,6 +24,13 @@ class LiveTurn {
     return Duration(milliseconds: (base[language] ?? 2800) + (continuing ? 450 : 0));
   }
 
+  /// Grace window while waiting to see if the speaker continues after an early
+  /// platform recognizer segment boundary.
+  static Duration continuationGrace(String language, {required bool live}) {
+    if (live) return const Duration(milliseconds: 1800);
+    return const Duration(milliseconds: 2600);
+  }
+
   static String micError(String? reason, String name, bool offline) {
     if (reason?.contains('permission') == true) return 'မိုက်ခရိုဖုန်း အသုံးပြုခွင့် ပေးပါ။';
     if (reason == 'unsupported_android') {
@@ -51,7 +58,10 @@ class LiveTurn {
     for (var k = [left.length, right.length, 64].reduce((x,y) => x < y ? x : y);
         k >= (compact ? 4 : 8); k--) {
       final overlap = String.fromCharCodes(right.take(k));
-      if (!RegExp(r'[0-9၀-၉๐-๙０-９]').hasMatch(overlap) && a.endsWith(overlap) &&
+      final matches = language == 'en'
+          ? a.toLowerCase().endsWith(overlap.toLowerCase())
+          : a.endsWith(overlap);
+      if (!RegExp(r'[0-9၀-၉๐-๙０-９]').hasMatch(overlap) && matches &&
           (compact || overlap.contains(' '))) {
         final tail = String.fromCharCodes(right.skip(k));
         return a + tail;

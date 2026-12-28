@@ -251,4 +251,91 @@ void main() {
       });
     }
   }
+
+  testWidgets('manual EN mic stitches multiple Android segments until silence or stop tap', (tester) async {
+    SharedPreferences.setMockInitialValues({'foreign_lang': 'en'});
+    final db = _Db();
+    final voice = _Voice();
+    final api = TranslateApi(db, MockClient((_) async => http.Response('{"translated":"OK"}', 200)));
+    final ctrl = TranslatorController(api: api, db: db, voice: voice, ads: AdService());
+    late TranslatorState current;
+    ctrl.addListener((s) => current = s);
+    await ctrl.ready;
+
+    // 1. Auto-commit after 2.6s silence following 3 stitched sentences.
+    await ctrl.toggleMic(ActiveMic.foreign);
+    voice.result('Hello my name is Aung.', true);
+    await tester.pump();
+    expect(ctrl.phase, TurnPhase.continuing);
+    voice.result('I work at a factory in Bangkok.', true);
+    await tester.pump();
+    expect(ctrl.phase, TurnPhase.continuing);
+    voice.result('I need to visit the hospital tomorrow.', true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2700));
+    expect(
+      current.liveTranscript.single.sourceText,
+      'Hello my name is Aung. I work at a factory in Bangkok. I need to visit the hospital tomorrow.',
+    );
+
+    // 2. Tapping Stop on manual mic commits already-captured stitched text immediately.
+    await ctrl.toggleMic(ActiveMic.foreign);
+    voice.result('First sentence.', true);
+    await tester.pump();
+    voice.result('Second sentence', false);
+    await tester.pump();
+    await ctrl.toggleMic(ActiveMic.foreign);
+    await tester.pump();
+    expect(current.liveTranscript.last.sourceText, 'First sentence. Second sentence');
+    ctrl.dispose();
+  });
+
+  testWidgets('LIVE EN mid-sentence cut-off continues listening without conjunction', (tester) async {
+    SharedPreferences.setMockInitialValues({'foreign_lang': 'en'});
+    final db = _Db();
+    final voice = _Voice();
+    final api = TranslateApi(db, MockClient((_) async => http.Response('{"translated":"OK"}', 200)));
+    final ctrl = TranslatorController(api: api, db: db, voice: voice, ads: AdService());
+    late TranslatorState current;
+    ctrl.addListener((s) => current = s);
+    await ctrl.ready;
+
+    await ctrl.toggleLiveMode();
+    voice.result('မင်္ဂလာပါ။', true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(voice.mic, 'en');
+
+    // Non-terminal cut-off with no trailing conjunction should keep listening on en.
+    voice.result('I went to the market yesterday', true);
+    await tester.pump();
+    expect(ctrl.phase, TurnPhase.continuing);
+    expect(voice.mic, 'en');
+    voice.result('and bought some medicine.', true);
+    await tester.pump();
+    expect(current.liveTranscript.last.sourceText, 'I went to the market yesterday and bought some medicine.');
+    await ctrl.stopLiveMode();
+    await tester.pump(const Duration(milliseconds: 400));
+    ctrl.dispose();
+  });
+
+  testWidgets('manual EN mic salvages partial text when Android fires recognition error', (tester) async {
+    SharedPreferences.setMockInitialValues({'foreign_lang': 'en'});
+    final db = _Db();
+    final voice = _Voice();
+    final api = TranslateApi(db, MockClient((_) async => http.Response('{"translated":"OK"}', 200)));
+    final ctrl = TranslatorController(api: api, db: db, voice: voice, ads: AdService());
+    late TranslatorState current;
+    ctrl.addListener((s) => current = s);
+    await ctrl.ready;
+
+    await ctrl.toggleMic(ActiveMic.foreign);
+    voice.result('Please turn left at the next corner', false);
+    voice.fail('recognition');
+    await tester.pump();
+    expect(ctrl.phase, TurnPhase.continuing);
+    await tester.pump(const Duration(milliseconds: 2700));
+    expect(current.liveTranscript.single.sourceText, 'Please turn left at the next corner');
+    ctrl.dispose();
+  });
 }
