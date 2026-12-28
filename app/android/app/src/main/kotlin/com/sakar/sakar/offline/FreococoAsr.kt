@@ -106,28 +106,33 @@ internal class FreococoAsr(context: Context) {
         cancelled = false
 
         worker.execute {
+            var finalResult: String? = null
+            var errorMsg: String? = null
             try {
-                captureAndDecode(
+                finalResult = captureAndDecode(
                     pauseMs = pauseMs,
                     onSpeech = { if (!cancelled) main.post { onSpeech() } },
                     onPartial = { text ->
                         if (!cancelled) main.post { onPartial(text) }
                     },
-                    onFinal = { text ->
-                        if (!cancelled) main.post { onFinal(text) }
-                    },
                 )
             } catch (_: SecurityException) {
-                if (!cancelled) main.post { onError("မိုက်ခရိုဖုန်း အသုံးပြုခွင့် ပေးပါ။") }
-            } catch (e: Throwable) {
-                if (!cancelled) {
-                    main.post {
-                        onError("အသံကို စာအဖြစ် ပြောင်း၍ မရပါ — ပြန်စမ်းပါ။")
-                    }
-                }
+                errorMsg = "မိုက်ခရိုဖုန်း အသုံးပြုခွင့် ပေးပါ။"
+            } catch (_: Throwable) {
+                errorMsg = "အသံကို စာအဖြစ် ပြောင်း၍ မရပါ — ပြန်စမ်းပါ။"
             } finally {
                 activeRunOpts = null
                 running.set(false)
+            }
+            // Emit final/error only AFTER running is false so an immediate next start() never races.
+            if (!cancelled) {
+                val err = errorMsg
+                val out = finalResult
+                if (err != null) {
+                    main.post { onError(err) }
+                } else if (out != null) {
+                    main.post { onFinal(out) }
+                }
             }
         }
     }
@@ -202,8 +207,7 @@ internal class FreococoAsr(context: Context) {
         pauseMs: Int,
         onSpeech: () -> Unit,
         onPartial: (String) -> Unit,
-        onFinal: (String) -> Unit,
-    ) {
+    ): String? {
         cancelIdleRelease()
         val env = OrtEnvironment.getEnvironment(OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL, "Sakar")
         val (vocab, asrSession, vadSession) = acquireSessions(env)
@@ -361,14 +365,13 @@ internal class FreococoAsr(context: Context) {
             }
 
             runCatching { mic.stop() }
-            if (cancelled) return
+            if (cancelled) return null
 
             val minSamples = (rate * 45) / 100
             if (count < minSamples || voicedSamples < rate * 15 / 100) {
-                onFinal("")
-                return
+                return ""
             }
-            val finalText = synchronized(decodeLock) {
+            return synchronized(decodeLock) {
                 val end = minOf(count, lastVoiceSample + rate / 2)
                 val output = mutableListOf<String>()
                 var offset = 0
@@ -385,7 +388,6 @@ internal class FreococoAsr(context: Context) {
                 }
                 output.joinToString(" ")
             }
-            onFinal(finalText)
         } finally {
             runCatching { mic?.release() }
             scheduleIdleRelease()

@@ -28,7 +28,59 @@ class LiveTurn {
   /// platform recognizer segment boundary.
   static Duration continuationGrace(String language, {required bool live}) {
     if (live) return const Duration(milliseconds: 1800);
-    return const Duration(milliseconds: 2600);
+    return const Duration(milliseconds: 3500);
+  }
+
+  /// Detects when Android SpeechRecognizer silently resets its partial buffer
+  /// to a new clause after a short pause without emitting `isFinal`.
+  static bool isPartialReset(String previous, String incoming, String language) {
+    final a = previous.trim();
+    final b = incoming.trim();
+    if (a.isEmpty || b.isEmpty) return false;
+
+    if (language == 'en') {
+      final aLow = a.toLowerCase();
+      final bLow = b.toLowerCase();
+      if (bLow.startsWith(aLow) || aLow.startsWith(bLow)) return false;
+      final aWords = aLow
+          .split(RegExp(r'\s+'))
+          .map((w) => w.replaceAll(RegExp(r'[^\w]'), ''))
+          .where((w) => w.isNotEmpty)
+          .toList();
+      final bWords = bLow
+          .split(RegExp(r'\s+'))
+          .map((w) => w.replaceAll(RegExp(r'[^\w]'), ''))
+          .where((w) => w.isNotEmpty)
+          .toList();
+      if (aWords.length < 3 || a.length < 16 || bWords.isEmpty) return false;
+      if (aWords.length >= 2 &&
+          bWords.length >= 2 &&
+          aWords[0] == bWords[0] &&
+          aWords[1] == bWords[1]) {
+        return false;
+      }
+      final aSet = aWords.where((w) => w.length >= 3).toSet();
+      final bCheck = bWords.where((w) => w.length >= 3).toList();
+      if (bCheck.isEmpty) return false;
+      if (bWords.length < 3) {
+        final headSet = aWords.take(3).toSet();
+        return aWords.length >= 5 && bWords.every((w) => !headSet.contains(w));
+      }
+      final shared = bCheck.where(aSet.contains).length;
+      return shared / bCheck.length < 0.25;
+    }
+
+    final aRunes = a.runes.toList();
+    final bRunes = b.runes.toList();
+    if (aRunes.length < 10 || bRunes.length < 3) return false;
+    if (b.startsWith(a) || a.startsWith(b)) return false;
+    final head = String.fromCharCodes(aRunes.take(4));
+    if (b.contains(head)) return false;
+    for (var i = 0; i <= bRunes.length - 3; i++) {
+      final gram = String.fromCharCodes(bRunes.sublist(i, i + 3));
+      if (a.contains(gram)) return false;
+    }
+    return true;
   }
 
   static String micError(String? reason, String name, bool offline) {

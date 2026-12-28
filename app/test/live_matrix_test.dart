@@ -272,7 +272,7 @@ void main() {
     expect(ctrl.phase, TurnPhase.continuing);
     voice.result('I need to visit the hospital tomorrow.', true);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 2700));
+    await tester.pump(const Duration(milliseconds: 3600));
     expect(
       current.liveTranscript.single.sourceText,
       'Hello my name is Aung. I work at a factory in Bangkok. I need to visit the hospital tomorrow.',
@@ -334,8 +334,58 @@ void main() {
     voice.fail('recognition');
     await tester.pump();
     expect(ctrl.phase, TurnPhase.continuing);
-    await tester.pump(const Duration(milliseconds: 2700));
+    await tester.pump(const Duration(milliseconds: 3600));
     expect(current.liveTranscript.single.sourceText, 'Please turn left at the next corner');
+    ctrl.dispose();
+  });
+
+  testWidgets('Google partial reset preserves earlier spoken sentences', (tester) async {
+    SharedPreferences.setMockInitialValues({'foreign_lang': 'en'});
+    final db = _Db();
+    final voice = _Voice();
+    final api = TranslateApi(db, MockClient((_) async => http.Response('{"translated":"OK"}', 200)));
+    final ctrl = TranslatorController(api: api, db: db, voice: voice, ads: AdService());
+    late TranslatorState current;
+    ctrl.addListener((s) => current = s);
+    await ctrl.ready;
+
+    await ctrl.toggleMic(ActiveMic.foreign);
+    voice.result("It's possible to earn money from receipts, but I've already closed the bank account.", false);
+    await tester.pump();
+    // Simulate Android SpeechRecognizer resetting its partial buffer without emitting isFinal.
+    voice.result('How much do I need to send?', false);
+    await tester.pump();
+    expect(
+      current.foreignText,
+      "It's possible to earn money from receipts, but I've already closed the bank account. How much do I need to send?",
+    );
+    await ctrl.toggleMic(ActiveMic.foreign);
+    await tester.pump();
+    expect(
+      current.liveTranscript.single.sourceText,
+      "It's possible to earn money from receipts, but I've already closed the bank account. How much do I need to send?",
+    );
+    ctrl.dispose();
+  });
+
+  testWidgets('tapping LIVE Stop translates already-captured speech instead of dropping it', (tester) async {
+    SharedPreferences.setMockInitialValues({'foreign_lang': 'en'});
+    final db = _Db();
+    final voice = _Voice();
+    final api = TranslateApi(db, MockClient((_) async => http.Response('{"translated":"Hello"}', 200)));
+    final ctrl = TranslatorController(api: api, db: db, voice: voice, ads: AdService());
+    late TranslatorState current;
+    ctrl.addListener((s) => current = s);
+    await ctrl.ready;
+
+    await ctrl.toggleLiveMode();
+    voice.result('မင်္ဂလာပါ', false);
+    await tester.pump();
+    await ctrl.toggleLiveMode();
+    await tester.pump();
+    expect(current.liveModeActive, isFalse);
+    expect(current.foreignText, 'Hello');
+    expect(current.liveTranscript.single.sourceText, 'မင်္ဂလာပါ');
     ctrl.dispose();
   });
 }

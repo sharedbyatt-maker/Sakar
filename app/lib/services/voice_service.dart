@@ -37,6 +37,7 @@ class VoiceService {
   VoiceService([this._offlineAi]);
 
   bool get isListening => _localListening || _stt.isListening || _offlineAsrListening;
+  bool get isOfflineBurmeseListening => _offlineAsrListening;
   bool get burmeseTtsAvailable =>
       _burmeseTtsAvailable || _hasOfflineBurmeseVoice;
   bool get offlineBurmeseVoiceReady => _hasOfflineBurmeseVoice;
@@ -207,6 +208,14 @@ class VoiceService {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Stops recording for offline Burmese ASR while letting it finish decoding
+  /// and emit `asrFinal` (used when the user taps Stop on manual Burmese mic).
+  Future<bool> finishBurmeseListening() async {
+    if (!_offlineAsrListening) return false;
+    await _offlineAi?.stopBurmeseAsr();
+    return true;
   }
 
   Future<void> stopListening() async {

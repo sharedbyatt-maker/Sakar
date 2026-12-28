@@ -397,7 +397,13 @@ class TranslatorController extends StateNotifier<TranslatorState> {
   /// Ping-Pong Hands-Free Live Interpreter Mode (MY <-> Foreign automatically).
   Future<void> toggleLiveMode() async {
     if (state.liveModeActive) {
+      final pending =
+          state.activeMic != ActiveMic.none ? _pendingSpeech.trim() : '';
+      final fromMy = _pendingTarget == ActiveMic.myanmar;
       await stopLiveMode();
+      if (pending.isNotEmpty) {
+        unawaited(translateText(text: pending, fromMyanmar: fromMy));
+      }
       return;
     }
     clearTranscript();
@@ -422,6 +428,11 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       await stopLiveMode();
     }
     if (state.activeMic == target) {
+      if (target == ActiveMic.myanmar && voice.isOfflineBurmeseListening) {
+        // Let FreococoAsr stop recording, finish decoding the full buffer, and emit asrFinal.
+        await voice.finishBurmeseListening();
+        return;
+      }
       final pending = _pendingTarget == target ? _pendingSpeech.trim() : '';
       _session++;
       phase = TurnPhase.idle;
@@ -445,7 +456,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
   }
 
   Future<void> _startListeningTurn(ActiveMic target, {
-    int failures = 0, String prefix = '', int segments = 0,
+    int failures = 0, String prefix = '', int segments = 0, bool keepError = false,
   }) async {
     final id = ++_session;
     _micTimer?.cancel();
@@ -453,12 +464,13 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     if (!_current(id)) return;
     final my = target == ActiveMic.myanmar;
     final lang = my ? AppLanguages.myanmar : state.foreignLang;
-    phase = prefix.isEmpty ? TurnPhase.listening : TurnPhase.continuing;
+    var currentPrefix = prefix;
+    phase = currentPrefix.isEmpty ? TurnPhase.listening : TurnPhase.continuing;
     _pendingTarget = target;
-    _pendingSpeech = prefix;
-    state = state.copyWith(activeMic: target, clearError: true, isTranslating: false);
+    _pendingSpeech = currentPrefix;
+    state = state.copyWith(activeMic: target, clearError: !keepError, isTranslating: false);
     var ended = false;
-    final pause = LiveTurn.pauseFor(lang.apiCode, continuing: prefix.isNotEmpty);
+    final pause = LiveTurn.pauseFor(lang.apiCode, continuing: currentPrefix.isNotEmpty);
     var partial = '';
     var hearing = false;
     var awaitingFinal = false;
@@ -484,7 +496,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       // Salvage partial text on silence or transient recognizer hiccups
       // (e.g. Android error_client / error_busy / recognition).
       final piece = words.trim().isNotEmpty ? words.trim() : (!permanent ? partial : '');
-      final combined = LiveTurn.join(prefix, piece, lang.apiCode);
+      final combined = LiveTurn.join(currentPrefix, piece, lang.apiCode);
       final maxSegments = my ? 5 : (live ? 10 : 12);
       if (piece.isNotEmpty) {
         final boundary = words.trim().isEmpty || elapsed.elapsed.inSeconds >= 27 ||
@@ -506,8 +518,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         }
         return;
       }
-      if (prefix.isNotEmpty && (silence || !permanent)) {
-        commit(prefix);
+      if (currentPrefix.isNotEmpty && (silence || !permanent)) {
+        commit(currentPrefix);
         return;
       }
       if (live && !permanent && failures < (silence ? 5 : 3)) {
@@ -515,7 +527,7 @@ class TranslatorController extends StateNotifier<TranslatorState> {
         _micTimer = Timer(Duration(milliseconds: 300 * (failures + 1)), () {
           if (_current(id) && state.liveModeActive) {
             unawaited(_startListeningTurn(target, failures: failures + 1,
-              prefix: prefix, segments: segments));
+              prefix: currentPrefix, segments: segments, keepError: keepError));
           }
         });
         return;
@@ -552,11 +564,16 @@ class TranslatorController extends StateNotifier<TranslatorState> {
           finish(words);
           return;
         }
-        if (words.trim().isEmpty) return;
+        final incoming = words.trim();
+        if (incoming.isEmpty) return;
         hearing = true;
-        partial = words.trim();
+        if (partial.isNotEmpty &&
+            LiveTurn.isPartialReset(partial, incoming, lang.apiCode)) {
+          currentPrefix = LiveTurn.join(currentPrefix, partial, lang.apiCode);
+        }
+        partial = incoming;
         watchdog(awaitingFinal ? const Duration(milliseconds: 1300) : const Duration(seconds: 100));
-        final preview = LiveTurn.join(prefix, partial, lang.apiCode);
+        final preview = LiveTurn.join(currentPrefix, partial, lang.apiCode);
         _pendingTarget = target;
         _pendingSpeech = preview;
         state = my ? state.copyWith(myanmarText: preview)
@@ -566,8 +583,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     if (!_current(id) || ended) return;
     if (!started) {
       finish('', error: voice.offlineOnly ? 'unsupported' : 'start_failed');
-    } else if (prefix.isNotEmpty && !hearing && !awaitingFinal) {
-      final grace = (!my && !LiveTurn.incomplete(prefix, lang.apiCode))
+    } else if (currentPrefix.isNotEmpty && !hearing && !awaitingFinal) {
+      final grace = (!my && !LiveTurn.incomplete(currentPrefix, lang.apiCode))
           ? LiveTurn.continuationGrace(lang.apiCode, live: state.liveModeActive)
           : pause;
       watchdog(grace);
@@ -707,9 +724,14 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       if (state.liveModeActive && ++_translationFailures <= 2) {
         phase = TurnPhase.recovering;
         state = state.copyWith(isTranslating: false, errorMessage: e.toString());
-        _micTimer = Timer(const Duration(milliseconds: 800), () {
+        _micTimer = Timer(const Duration(milliseconds: 2500), () {
           if (_current(id) && state.liveModeActive) {
-            unawaited(_startListeningTurn(fromMyanmar ? ActiveMic.myanmar : ActiveMic.foreign));
+            unawaited(
+              _startListeningTurn(
+                fromMyanmar ? ActiveMic.myanmar : ActiveMic.foreign,
+                keepError: true,
+              ),
+            );
           }
         });
         return;

@@ -276,7 +276,13 @@ class TranslateApi {
               'spokenBurmese': spokenBurmese,
             }, recentTurns),
           )
-          .timeout(live ? const Duration(seconds: 8) : AppConfig.apiTimeout);
+          .timeout(
+            live
+                ? (cleaned.length > 120
+                    ? const Duration(seconds: 14)
+                    : const Duration(seconds: 8))
+                : AppConfig.apiTimeout,
+          );
     } catch (_) {
       final fallback = await _tryOfflineTranslate(skipLocal: skipLocal,
         cleaned: cleaned,
