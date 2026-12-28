@@ -184,6 +184,68 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                       ],
                     ],
                   ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'LIVE ပုံစံ',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: SakarColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _FilterPill(
+                        label: 'အပြန်အလှန်',
+                        selected: !st.simulMode,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          ctrl.setSimulMode(false);
+                        },
+                      ),
+                      _FilterPill(
+                        label: 'နားထောင် (Simul)',
+                        selected: st.simulMode,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          ctrl.setSimulMode(true);
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'အသံထွက်',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: SakarColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _FilterPill(
+                        label: 'အသံဖွင့်',
+                        selected: !st.liveSoundMuted,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          if (st.liveSoundMuted) ctrl.toggleLiveSoundMuted();
+                        },
+                      ),
+                      _FilterPill(
+                        label: 'အသံပိတ် (စာတန်းချည်း)',
+                        selected: st.liveSoundMuted,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          if (!st.liveSoundMuted) ctrl.toggleLiveSoundMuted();
+                        },
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -247,10 +309,11 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
       _TypeDirection.autoToMy => 'AUTO',
     };
 
-    final modeSummary = state.foreignLang.apiCode == 'th' &&
+    final baseModeSummary = state.foreignLang.apiCode == 'th' &&
             state.toneMode == 'polite'
         ? '${state.contextMode.label} · ${state.speakerGender == 'male' ? 'ครับ' : 'ค่ะ'}'
         : '${state.contextMode.label} · ${state.toneMode == 'polite' ? 'ယဉ်ကျေး' : 'ရင်းနှီး'}';
+    final modeSummary = state.simulMode ? 'Simul · $baseModeSummary' : baseModeSummary;
 
     return Container(
       decoration: SakarColors.topGlowBackground,
@@ -321,7 +384,9 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                     Icons.tune_rounded,
                     size: 20,
                     color: state.contextMode != TranslateContext.daily ||
-                            state.toneMode == 'casual'
+                            state.toneMode == 'casual' ||
+                            state.simulMode ||
+                            state.liveSoundMuted
                         ? SakarColors.jadeGlow
                         : SakarColors.textSecondary,
                   ),
@@ -361,6 +426,126 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
                 ),
               ],
             ),
+            if (state.liveModeActive) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: SakarColors.foreignCard,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: SakarColors.recordingCoral.withValues(alpha: 0.4),
+                    width: 0.75,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: const BoxDecoration(
+                        color: SakarColors.recordingCoral,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        state.simulMode
+                            ? 'Simul · ${state.foreignLang.shortCode} → MY'
+                            : 'LIVE · MY ⇄ ${state.foreignLang.shortCode}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: SakarColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        ctrl.setSimulMode(!state.simulMode);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: state.simulMode
+                              ? SakarColors.sakarJade.withValues(alpha: 0.3)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: state.simulMode
+                                ? SakarColors.jadeGlow.withValues(alpha: 0.55)
+                                : SakarColors.subtleBorder,
+                            width: 0.75,
+                          ),
+                        ),
+                        child: Text(
+                          state.simulMode ? 'Simul' : 'အပြန်အလှန်',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: state.simulMode
+                                ? SakarColors.jadeGlow
+                                : SakarColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        ctrl.toggleLiveSoundMuted();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: state.liveSoundMuted
+                              ? SakarColors.recordingCoral.withValues(alpha: 0.16)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: state.liveSoundMuted
+                                ? SakarColors.recordingCoral.withValues(alpha: 0.55)
+                                : SakarColors.subtleBorder,
+                            width: 0.75,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              state.liveSoundMuted
+                                  ? Icons.volume_off_rounded
+                                  : Icons.volume_up_rounded,
+                              size: 13,
+                              color: state.liveSoundMuted
+                                  ? SakarColors.recordingCoral
+                                  : SakarColors.textSecondary,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              state.liveSoundMuted ? 'အသံပိတ်' : 'အသံဖွင့်',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: state.liveSoundMuted
+                                    ? SakarColors.recordingCoral
+                                    : SakarColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
 
             // 2. Spacious Tonal Translation Cards (No dividers, zero clipping)

@@ -51,6 +51,8 @@ class TranslatorState {
   final String myanmarText;
   final ActiveMic activeMic;
   final bool liveModeActive;
+  final bool simulMode;
+  final bool liveSoundMuted;
   final bool isTranslating;
   final bool flipTopPanel;
   final bool autoSpeakForeign;
@@ -80,6 +82,8 @@ class TranslatorState {
     this.myanmarText = '',
     this.activeMic = ActiveMic.none,
     this.liveModeActive = false,
+    this.simulMode = false,
+    this.liveSoundMuted = false,
     this.isTranslating = false,
     this.flipTopPanel = false,
     this.autoSpeakForeign = true,
@@ -111,6 +115,8 @@ class TranslatorState {
     String? myanmarText,
     ActiveMic? activeMic,
     bool? liveModeActive,
+    bool? simulMode,
+    bool? liveSoundMuted,
     bool? isTranslating,
     bool? flipTopPanel,
     bool? autoSpeakForeign,
@@ -143,6 +149,8 @@ class TranslatorState {
       myanmarText: myanmarText ?? this.myanmarText,
       activeMic: activeMic ?? this.activeMic,
       liveModeActive: liveModeActive ?? this.liveModeActive,
+      simulMode: simulMode ?? this.simulMode,
+      liveSoundMuted: liveSoundMuted ?? this.liveSoundMuted,
       isTranslating: isTranslating ?? this.isTranslating,
       flipTopPanel: flipTopPanel ?? this.flipTopPanel,
       autoSpeakForeign: autoSpeakForeign ?? this.autoSpeakForeign,
@@ -259,6 +267,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     final preferOfflineMyMic =
         prefs.getBool('prefer_offline_my_mic') ?? true;
     final offlineOnly = prefs.getBool('offline_mode_only') ?? false;
+    final simulMode = prefs.getBool('simul_mode') ?? false;
+    final liveSoundMuted = prefs.getBool('live_sound_muted') ?? false;
     final remainingAdFree = await ads.remainingAdFree();
     api.offlineOnly = offlineOnly;
     voice.offlineOnly = offlineOnly;
@@ -273,6 +283,8 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       burmeseFontSize: fontSize,
       preferOfflineBurmeseMic: preferOfflineMyMic,
       offlineModeOnly: offlineOnly,
+      simulMode: simulMode,
+      liveSoundMuted: liveSoundMuted,
       adFreeActive: remainingAdFree > Duration.zero,
     );
     if (remainingAdFree > Duration.zero) {
@@ -394,7 +406,27 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     await prefs.setDouble('my_font_size', next);
   }
 
-  /// Ping-Pong Hands-Free Live Interpreter Mode (MY <-> Foreign automatically).
+  Future<void> setSimulMode(bool enabled) async {
+    state = state.copyWith(simulMode: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('simul_mode', enabled);
+    if (state.liveModeActive) {
+      await _startListeningTurn(enabled ? ActiveMic.foreign : ActiveMic.myanmar);
+    }
+  }
+
+  Future<void> toggleLiveSoundMuted() async {
+    final next = !state.liveSoundMuted;
+    state = state.copyWith(liveSoundMuted: next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('live_sound_muted', next);
+    if (next) {
+      await voice.stopSpeaking();
+    }
+  }
+
+  /// Ping-Pong Hands-Free Live Interpreter Mode (MY <-> Foreign automatically,
+  /// or Foreign -> MY continuous listen-only when [simulMode] is enabled).
   Future<void> toggleLiveMode() async {
     if (state.liveModeActive) {
       final pending =
@@ -408,7 +440,9 @@ class TranslatorController extends StateNotifier<TranslatorState> {
     }
     clearTranscript();
     state = state.copyWith(liveModeActive: true, clearError: true);
-    await _startListeningTurn(ActiveMic.myanmar);
+    await _startListeningTurn(
+      state.simulMode ? ActiveMic.foreign : ActiveMic.myanmar,
+    );
   }
 
   Future<void> stopLiveMode() async {
@@ -693,8 +727,11 @@ class TranslatorController extends StateNotifier<TranslatorState> {
 
       if (!_current(id)) return;
       // Speak output and wait for completion before Ping-Pong switches mic.
-      if (result.text.isNotEmpty && (state.liveModeActive ||
-          (state.autoSpeakForeign && (fromMyanmar || state.offlineBurmeseVoiceReady)))) {
+      if (!state.liveSoundMuted &&
+          result.text.isNotEmpty &&
+          (state.liveModeActive ||
+              (state.autoSpeakForeign &&
+                  (fromMyanmar || state.offlineBurmeseVoiceReady)))) {
         phase = TurnPhase.speaking;
         try {
           await voice.speak(text: result.text, language: dst, speed: state.ttsSpeed,
@@ -709,9 +746,14 @@ class TranslatorController extends StateNotifier<TranslatorState> {
       if (!_current(id)) return;
       if (state.liveModeActive) {
         phase = TurnPhase.switching;
-        final nextSpeaker =
-            fromMyanmar ? ActiveMic.foreign : ActiveMic.myanmar;
-        await Future.delayed(const Duration(milliseconds: 350));
+        final nextSpeaker = state.simulMode
+            ? ActiveMic.foreign
+            : (fromMyanmar ? ActiveMic.foreign : ActiveMic.myanmar);
+        await Future.delayed(
+          state.liveSoundMuted
+              ? const Duration(milliseconds: 120)
+              : const Duration(milliseconds: 350),
+        );
         if (_current(id) && state.liveModeActive) {
           await _startListeningTurn(nextSpeaker);
         }

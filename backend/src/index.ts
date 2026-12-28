@@ -166,6 +166,7 @@ interface TranslateRequest {
   spokenBurmese?: boolean;
   live?: boolean;
   recentTurns?: Array<{ source?: string; translated?: string }>;
+  glossary?: Array<{ source?: string; target?: string }>;
 }
 
 interface UnderstandRequest {
@@ -409,7 +410,8 @@ async function translateWithGemini(
   includePronunciation: boolean,
   spokenBurmese: boolean,
   recentTurns: Array<{ source?: string; translated?: string }>,
-  budget = 0
+  budget = 0,
+  glossary: Array<{ source: string; target: string }> = []
 ): Promise<{ translated: string; pronunciation?: string; detectedLang?: string }> {
   const model = (env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
@@ -430,6 +432,12 @@ async function translateWithGemini(
           .join("\n") +
         `\n\n`
       : "";
+  const glossaryBlock =
+    glossary.length > 0
+      ? `Preferred terminology glossary (use these exact translations whenever the terms appear):\n` +
+        glossary.map((g) => `- ${g.source} => ${g.target}`).join("\n") +
+        `\n\n`
+      : "";
 
   if (includePronunciation || from === "auto") {
     const pronRule =
@@ -442,7 +450,7 @@ async function translateWithGemini(
             `STRICT RULES: the Burmese phonetic part MUST use ONLY modern Myanmar script (NEVER mix Japanese katakana, Chinese characters, or archaic Pali letters like ဣ).`
           : `Set "pronunciation" to "".`;
     const userPrompt =
-      `${ctxRule} ${toneRule}${burmeseStyleRule}\n${historyBlock}` +
+      `${ctxRule} ${toneRule}${burmeseStyleRule}\n${historyBlock}${glossaryBlock}` +
       `Translate from ${fromDesc} to ${toDesc}. ${pronRule} ` +
       `Return ONLY valid JSON with no markdown fences: {"translated":"...","pronunciation":"...","detectedLang":"my|en|th|ja|zh-Hans"}.\nText:\n${text}`;
 
@@ -503,7 +511,7 @@ async function translateWithGemini(
     };
   }
 
-  const userPrompt = `${ctxRule} ${toneRule}${burmeseStyleRule}\n${historyBlock}Translate from ${fromDesc} to ${toDesc}:\n${text}`;
+  const userPrompt = `${ctxRule} ${toneRule}${burmeseStyleRule}\n${historyBlock}${glossaryBlock}Translate from ${fromDesc} to ${toDesc}:\n${text}`;
 
   const res = await fetch(endpoint, {
     method: "POST",
@@ -714,7 +722,8 @@ async function runTranslationChain(
   includePronunciation: boolean,
   spokenBurmese: boolean,
   recentTurns: Array<{ source?: string; translated?: string }>,
-  live = false
+  live = false,
+  glossary: Array<{ source: string; target: string }> = []
 ): Promise<{
   translated: string;
   pronunciation?: string;
@@ -722,7 +731,10 @@ async function runTranslationChain(
   provider: Provider;
 }> {
   const chain: Provider[] = [];
-  if (env.GEMINI_API_KEY && (recentTurns.length || includePronunciation || context !== "daily" || from === "auto")) {
+  if (
+    env.GEMINI_API_KEY &&
+    (recentTurns.length || includePronunciation || context !== "daily" || from === "auto" || glossary.length)
+  ) {
     chain.push("gemini", "sealion", "m2m100");
   } else if (env.AZURE_TRANSLATOR_KEY) {
     chain.push("azure", "sealion", "m2m100");
@@ -731,6 +743,12 @@ async function runTranslationChain(
   } else {
     chain.push("sealion", "m2m100");
   }
+
+  const glossaryBlock =
+    glossary.length > 0
+      ? "Preferred terminology glossary (use these exact translations whenever the terms appear):\n" +
+        glossary.map((g) => `- ${g.source} => ${g.target}`).join("\n")
+      : "";
 
   const source = from === "auto" ? identify(text) : from;
   const deadline = Date.now() + 6800;
@@ -753,7 +771,9 @@ async function runTranslationChain(
           speakerGender,
           includePronunciation,
           spokenBurmese,
-          recentTurns, budget
+          recentTurns,
+          budget,
+          glossary
         );
         if (preservesValues(text, res.translated)) {
           outcome = "ok";
@@ -773,7 +793,8 @@ async function runTranslationChain(
       } else if (provider === "sealion") {
         const translated = await bounded(translateWithSeaLion(env, text, source!, to,
           [contextInstruction(context), languageRule(to), toneInstruction(tone, speakerGender, to),
-           recentTurns.length ? "Prior turns for context only: " + JSON.stringify(recentTurns) : ""].join(" ")), budget || 3500);
+           recentTurns.length ? "Prior turns for context only: " + JSON.stringify(recentTurns) : "",
+           glossaryBlock].filter(Boolean).join(" ")), budget || 3500);
         if (preservesValues(text, translated)) {
           outcome = "ok";
           return { translated, provider, detectedLang: source };
@@ -997,7 +1018,10 @@ export default {
         typeof payload.from !== "string" || typeof payload.to !== "string" ||
         (payload.recentTurns !== undefined && (!Array.isArray(payload.recentTurns) ||
          payload.recentTurns.some(t => !t || typeof t.source !== "string" ||
-          typeof t.translated !== "string")))) {
+          typeof t.translated !== "string"))) ||
+        (payload.glossary !== undefined && (!Array.isArray(payload.glossary) ||
+         payload.glossary.some(g => !g || typeof g.source !== "string" ||
+          typeof g.target !== "string")))) {
       return jsonResponse({ error: "invalid_body" }, 400);
     }
     const rawFrom = (payload.from ?? "").trim();
@@ -1018,6 +1042,15 @@ export default {
     const recentTurns = Array.isArray(payload.recentTurns)
       ? payload.recentTurns.slice(-3)
       : [];
+    const glossary = Array.isArray(payload.glossary)
+      ? payload.glossary
+          .map((g) => ({
+            source: (g.source ?? "").trim().slice(0, 80),
+            target: (g.target ?? "").trim().slice(0, 120),
+          }))
+          .filter((g) => g.source.length > 0 && g.target.length > 0)
+          .slice(0, 20)
+      : [];
 
     const maxLen = Number(env.MAX_TEXT_LENGTH || "2000");
     const cleaned = normalizeMyanmar(payload.text ?? "");
@@ -1037,10 +1070,10 @@ export default {
     const hash = await sha256Hex(
       `${from}|${to}|${context}|${tone}|${speakerGender}|${pronFlag}|${spFlag}|${cleaned}`
     );
-    const preferred = env.GEMINI_API_KEY && (recentTurns.length || includePronunciation || context !== "daily" || from === "auto")
+    const preferred = env.GEMINI_API_KEY && (recentTurns.length || includePronunciation || context !== "daily" || from === "auto" || glossary.length)
       ? "gemini" : primaryProvider(env);
     const preferredKey = `tr:v8:${preferred}:${hash}`;
-    const shared = shareable(context, recentTurns.length);
+    const shared = shareable(context, recentTurns.length) && glossary.length === 0;
     const edgeCache = caches.default;
     const preferredEdgeReq = new Request(`https://cache.sakar.internal/${preferredKey}`);
 
@@ -1120,7 +1153,9 @@ export default {
         speakerGender,
         includePronunciation,
         spokenBurmese,
-        recentTurns, payload.live === true
+        recentTurns,
+        payload.live === true,
+        glossary
       );
       translated = result.translated;
       pronunciation = result.pronunciation;

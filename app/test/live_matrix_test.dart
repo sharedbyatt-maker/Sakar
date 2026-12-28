@@ -388,4 +388,86 @@ void main() {
     expect(current.liveTranscript.single.sourceText, 'မင်္ဂလာပါ');
     ctrl.dispose();
   });
+
+  testWidgets('Simul mode stays listening on foreign language across consecutive turns', (tester) async {
+    SharedPreferences.setMockInitialValues({'foreign_lang': 'en', 'simul_mode': true});
+    final db = _Db();
+    final voice = _Voice();
+    final api = TranslateApi(
+      db,
+      MockClient((_) async => http.Response.bytes(
+        utf8.encode(jsonEncode({'translated': 'မင်္ဂလာပါ။'})),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      )),
+    );
+    final ctrl = TranslatorController(api: api, db: db, voice: voice, ads: AdService());
+    late TranslatorState current;
+    ctrl.addListener((s) => current = s);
+    await ctrl.ready;
+
+    await ctrl.toggleLiveMode();
+    expect(voice.mic, 'en');
+    voice.result('First sentence.', true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(voice.mic, 'en');
+    voice.result('Second sentence.', true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(voice.mic, 'en');
+    expect(current.liveTranscript.length, 2);
+    await ctrl.stopLiveMode();
+    ctrl.dispose();
+  });
+
+  testWidgets('liveSoundMuted silences TTS while updating live captions and reopening faster', (tester) async {
+    SharedPreferences.setMockInitialValues({'foreign_lang': 'en', 'simul_mode': true, 'live_sound_muted': true});
+    final db = _Db();
+    final voice = _Voice();
+    final api = TranslateApi(
+      db,
+      MockClient((_) async => http.Response.bytes(
+        utf8.encode(jsonEncode({'translated': 'စမ်းသပ်ချက်။'})),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      )),
+    );
+    final ctrl = TranslatorController(api: api, db: db, voice: voice, ads: AdService());
+    late TranslatorState current;
+    ctrl.addListener((s) => current = s);
+    await ctrl.ready;
+
+    await ctrl.toggleLiveMode();
+    voice.result('Test caption.', true);
+    await tester.pump();
+    expect(voice.spoken, 0);
+    expect(current.myanmarText, 'စမ်းသပ်ချက်။');
+    expect(current.liveTranscript.single.translatedText, 'စမ်းသပ်ချက်။');
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(voice.mic, 'en');
+    await ctrl.stopLiveMode();
+    ctrl.dispose();
+  });
+
+  test('matching dictionary entry is injected into glossary field on sentence translate', () async {
+    Map<String, dynamic>? sentBody;
+    final api = TranslateApi(
+      _Db(),
+      MockClient((req) async {
+        sentBody = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response('{"translated":"I have OT today."}', 200);
+      }),
+    );
+    api.dictionary['term:my:en:အချိန်ပို'] = 'OT';
+    final res = await api.translate(
+      text: 'ဒီနေ့ အချိန်ပို ရှိတယ်။',
+      from: 'my',
+      to: 'en',
+    );
+    expect(res.text, 'I have OT today.');
+    expect(sentBody?['glossary'], [
+      {'source': 'အချိန်ပို', 'target': 'OT'},
+    ]);
+  });
 }

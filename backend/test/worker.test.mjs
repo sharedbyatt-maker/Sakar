@@ -123,3 +123,29 @@ test('ocr-translate accepts auto source language and validates target', async ()
   assert.equal(badTarget.status, 400);
   assert.equal((await badTarget.json()).error, 'unsupported_language');
 });
+
+test('glossary injects preferred terms into prompt, bypasses shared cache, and validates shape', async () => {
+  const {env, send, stats, kv} = fixture();
+  let capturedPrompt = '';
+  env.AI.run = async (model, args) => {
+    stats.runs++;
+    if (!model.includes('m2m100')) {
+      capturedPrompt = args.messages?.[1]?.content ?? '';
+      return {response: 'Today I have OT.'};
+    }
+    return {translated_text: 'Today I have overtime.'};
+  };
+  const bad = await send({glossary: [null]});
+  assert.equal(bad.status, 400);
+  assert.equal(stats.runs, 0);
+
+  const ok = await send({
+    text: 'ဒီနေ့ အချိန်ပို ရှိတယ်။',
+    glossary: [{source: 'အချိန်ပို', target: 'OT'}],
+  });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).translated, 'Today I have OT.');
+  assert.match(capturedPrompt, /အချိန်ပို => OT/);
+  assert.equal(stats.reads, 0);
+  assert.equal(kv.size, 0);
+});

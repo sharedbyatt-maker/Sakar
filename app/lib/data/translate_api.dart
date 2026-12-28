@@ -118,6 +118,41 @@ class TranslateApi {
     _memoryCache.clear();
   }
 
+  List<Map<String, String>> _matchingGlossary(String from, String to, String text) {
+    if (dictionary.isEmpty || text.isEmpty) return const [];
+    final prefix = from == 'auto' ? null : 'term:$from:$to:';
+    final suffix = ':$to:';
+    final lowerText = text.toLowerCase();
+    final asciiRe = RegExp(r'^[\x00-\x7F]+$');
+    final matches = <Map<String, String>>[];
+    for (final entry in dictionary.entries) {
+      if (matches.length >= 12) break;
+      final k = entry.key;
+      final target = entry.value.trim();
+      if (target.isEmpty) continue;
+      String? source;
+      if (prefix != null) {
+        if (k.startsWith(prefix)) {
+          source = k.substring(prefix.length).trim();
+        }
+      } else if (k.startsWith('term:')) {
+        final idx = k.indexOf(suffix, 5);
+        if (idx > 5) {
+          source = k.substring(idx + suffix.length).trim();
+        }
+      }
+      if (source == null || source.isEmpty) continue;
+      final isLatin = from == 'en' || asciiRe.hasMatch(source);
+      final hit = isLatin
+          ? lowerText.contains(source.toLowerCase())
+          : text.contains(source);
+      if (hit) {
+        matches.add({'source': source, 'target': target});
+      }
+    }
+    return matches;
+  }
+
   Future<TranslateResult> translate({
     required String text,
     required String from,
@@ -144,6 +179,7 @@ class TranslateApi {
     if (exact != null && exact.isNotEmpty && preservesValues(cleaned, exact)) {
       return TranslateResult(text: exact, fromCache: false, engine: 'Dictionary');
     }
+    final glossary = _matchingGlossary(from, to, cleaned);
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
     final spFlag = (to == 'my' && !spokenBurmese) ? 'w1' : 's1';
     final key = _cacheKey(
@@ -152,11 +188,12 @@ class TranslateApi {
       cleaned,
     );
 
-    if (forceOffline || recentTurns.isNotEmpty || context == 'medical') {
+    if (forceOffline || recentTurns.isNotEmpty || context == 'medical' || glossary.isNotEmpty) {
       return _translateUncached(key: key, cleaned: cleaned, from: from, to: to,
         context: context, tone: tone, speakerGender: speakerGender,
         includePronunciation: includePronunciation, spokenBurmese: spokenBurmese,
-        forceOffline: forceOffline, live: live, recentTurns: recentTurns);
+        forceOffline: forceOffline, live: live, recentTurns: recentTurns,
+        glossary: glossary);
     }
 
     // 1. L1 In-memory LRU cache (0 ms, 0 disk, 0 network)
@@ -187,6 +224,7 @@ class TranslateApi {
       spokenBurmese: spokenBurmese,
       forceOffline: forceOffline, live: live,
       recentTurns: recentTurns,
+      glossary: glossary,
     );
     _inFlight[requestKey] = future;
     try {
@@ -224,6 +262,7 @@ class TranslateApi {
     required bool forceOffline,
     required bool live,
     required List<Map<String, String>> recentTurns,
+    List<Map<String, String>> glossary = const [],
   }) async {
     final pronFlag = includePronunciation && to != 'my' ? 'p1' : 'p0';
     final spFlag = (to == 'my' && !spokenBurmese) ? 'w1' : 's1';
@@ -231,7 +270,10 @@ class TranslateApi {
 
     // 3. L2 Local SQLite cache (0 network, $0 quota)
     final skipLocal = privateMode || context == 'medical';
-    final cacheable = !forceOffline && context != 'medical' && recentTurns.isEmpty;
+    final cacheable = !forceOffline &&
+        context != 'medical' &&
+        recentTurns.isEmpty &&
+        glossary.isEmpty;
     final localHit = cacheable ? await _readCache(dbFromKey, to, cleaned) : null;
     if (localHit != null && localHit.isNotEmpty) {
       _rememberInMemory(key, localHit);
@@ -274,6 +316,7 @@ class TranslateApi {
               'speakerGender': speakerGender,
               'includePronunciation': includePronunciation,
               'spokenBurmese': spokenBurmese,
+              if (glossary.isNotEmpty) 'glossary': glossary,
             }, recentTurns),
           )
           .timeout(
