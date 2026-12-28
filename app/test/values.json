@@ -63,5 +63,10 @@
   ["0.5 million kyats","၅ သိန်း ကျပ်",true],
   ["five thousand baht","ห้าพันบาท",true],
   ["တစ်သောင်းကျပ်","10000 MMK",true],
-  ["5 minutes","",false]
+  ["5 minutes","",false],
+  ["နောက်ဆုံးတစ်ခါ သူအိပ်ရာလည်းနိုး","Finally he woke up",true],
+  ["တစ်ခါတလေ တစ်ယောက်တည်း သွားတယ်","Sometimes I go alone",true],
+  ["နောက်ဆုံးတစ်ခါ","one time",true],
+  ["နှစ်ခါသွားတယ်","I went twice",true],
+  ["သုံးခါသွားတယ်","I went twice",false]
 ]

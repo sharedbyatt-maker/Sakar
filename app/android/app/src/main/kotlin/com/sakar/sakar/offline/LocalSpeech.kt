@@ -1,7 +1,9 @@
 package com.sakar.sakar.offline
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -27,6 +29,11 @@ class LocalSpeech(private val activity: Activity, messenger: BinaryMessenger) {
     private var pending: MethodChannel.Result? = null
     private var serial = 0L
     private var play: (() -> Unit)? = null
+    private val audioManager by lazy {
+        activity.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+    private val mutedStreams = mutableSetOf<Int>()
+    private var pendingUnmute: Runnable? = null
 
     init {
         channel.setMethodCallHandler { call, result ->
@@ -35,9 +42,62 @@ class LocalSpeech(private val activity: Activity, messenger: BinaryMessenger) {
                 "cancel" -> { cancel(); result.success(null) }
                 "speak" -> speak(call, result)
                 "stop" -> { stop(); result.success(null) }
+                "muteBeep" -> {
+                    val muted = call.argument<Boolean>("muted") ?: false
+                    val immediate = call.argument<Boolean>("immediate") ?: false
+                    setBeepMuted(muted, immediate)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun setBeepMuted(muted: Boolean, immediate: Boolean = false) {
+        val action = Runnable {
+            pendingUnmute?.let { main.removeCallbacks(it) }
+            pendingUnmute = null
+            if (muted) {
+                for (stream in listOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM)) {
+                    runCatching {
+                        if (!mutedStreams.contains(stream) && !audioManager.isStreamMute(stream)) {
+                            audioManager.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0)
+                            mutedStreams.add(stream)
+                        }
+                    }
+                }
+            } else if (immediate) {
+                restoreBeepNow()
+            } else {
+                val r = Runnable {
+                    pendingUnmute = null
+                    restoreBeepNow()
+                }
+                pendingUnmute = r
+                main.postDelayed(r, 280L)
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) action.run()
+        else main.post(action)
+    }
+
+    private fun restoreBeepNow() {
+        for (stream in mutedStreams.toList()) {
+            runCatching {
+                audioManager.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0)
+            }
+        }
+        mutedStreams.clear()
+    }
+
+    fun restoreBeep() {
+        val action = Runnable {
+            pendingUnmute?.let { main.removeCallbacks(it) }
+            pendingUnmute = null
+            restoreBeepNow()
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) action.run()
+        else main.post(action)
     }
 
     fun permissionResult(granted: Boolean) {
@@ -126,6 +186,7 @@ class LocalSpeech(private val activity: Activity, messenger: BinaryMessenger) {
     }
 
     private fun speak(call: MethodCall, result: MethodChannel.Result) {
+        restoreBeep()
         stop()
         pending = result
         val id = serial.toString()
@@ -173,6 +234,7 @@ class LocalSpeech(private val activity: Activity, messenger: BinaryMessenger) {
 
     fun dispose() {
         channel.setMethodCallHandler(null)
+        restoreBeep()
         cancel()
         stop()
         engine?.shutdown()

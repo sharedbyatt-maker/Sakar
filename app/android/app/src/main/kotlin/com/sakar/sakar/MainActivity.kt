@@ -92,6 +92,11 @@ class MainActivity : FlutterActivity() {
         offlinePlugin?.trim()
     }
 
+    override fun onPause() {
+        localSpeech?.restoreBeep()
+        super.onPause()
+    }
+
     override fun onDestroy() {
         localSpeech?.dispose()
         offlinePlugin?.dispose()

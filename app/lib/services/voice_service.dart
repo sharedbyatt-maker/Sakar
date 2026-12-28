@@ -93,6 +93,20 @@ class VoiceService {
     return _sttReady;
   }
 
+  Future<void> _setAndroidBeepMuted(bool muted, {bool immediate = false}) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _local.invokeMethod<void>('muteBeep', {
+        'muted': muted,
+        'immediate': immediate,
+      });
+    } on PlatformException {
+      // Ignore if engine is tearing down.
+    } on MissingPluginException {
+      // Ignore in VM/unit tests.
+    }
+  }
+
   Future<bool> startListening({
     required AppLanguage language,
     required void Function(String text, bool isFinal) onResult,
@@ -132,7 +146,10 @@ class VoiceService {
             },
           );
           if (epoch != _listenEpoch) return false;
-          if (started) return true;
+          if (started) {
+            unawaited(_setAndroidBeepMuted(false, immediate: true));
+            return true;
+          }
           _offlineAsrListening = false;
         }
       }
@@ -146,16 +163,21 @@ class VoiceService {
           if (call.method == 'error') {
             _localListening = false;
             _localUntil = null;
+            unawaited(_setAndroidBeepMuted(false));
             onFailure?.call(!offlineOnly && value.startsWith('language_') ? 'recognition' : value);
           } else if (call.method == 'speech') {
             onStatus?.call('speech');
           } else {
             final done = call.method == 'final';
-            if (done) _localListening = false;
+            if (done) {
+              _localListening = false;
+              unawaited(_setAndroidBeepMuted(false));
+            }
             onResult(value, done);
           }
         });
         try {
+          await _setAndroidBeepMuted(true);
           final ok = await _local.invokeMethod<bool>('listen',
               {'locale': language.ttsLocale, 'id': epoch, 'pauseMs': pauseFor.inMilliseconds});
           if (epoch != _listenEpoch) return false;
@@ -164,12 +186,14 @@ class VoiceService {
           if (epoch != _listenEpoch) return false;
           if (e.code == 'permission' || (offlineOnly && e.code.startsWith('unsupported'))) {
             _localListening = false;
+            unawaited(_setAndroidBeepMuted(false));
             onFailure?.call(e.code);
             return false;
           }
         }
         _localListening = false;
         _localUntil = null;
+        unawaited(_setAndroidBeepMuted(false));
         if (offlineOnly) return false;
       }
       final ready = await ensureReady();
@@ -186,11 +210,13 @@ class VoiceService {
       };
       _stt.errorListener = (error) {
         if (epoch != _listenEpoch) return;
+        unawaited(_setAndroidBeepMuted(false));
         if (error.errorMsg.contains('network')) {
           _localUntil = DateTime.now().add(const Duration(seconds: 30));
         }
         onFailure?.call(error.errorMsg);
       };
+      await _setAndroidBeepMuted(true);
       await _stt.listen(
         listenOptions: SpeechListenOptions(
           localeId: language.asrLocale,
@@ -201,7 +227,12 @@ class VoiceService {
           listenMode: ListenMode.dictation,
         ),
         onResult: (result) {
-          if (epoch == _listenEpoch) onResult(result.recognizedWords, result.finalResult);
+          if (epoch == _listenEpoch) {
+            if (result.finalResult) {
+              unawaited(_setAndroidBeepMuted(false));
+            }
+            onResult(result.recognizedWords, result.finalResult);
+          }
         },
       );
       return true;
@@ -220,6 +251,9 @@ class VoiceService {
 
   Future<void> stopListening() async {
     _listenEpoch++;
+    if (_localListening || _stt.isListening) {
+      unawaited(_setAndroidBeepMuted(false));
+    }
     if (_localListening) {
       _localListening = false;
       try {
@@ -252,6 +286,7 @@ class VoiceService {
     final epoch = ++_speechEpoch;
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
+    await _setAndroidBeepMuted(false, immediate: true);
 
     // Prefer Nara Mini v1 offline Burmese voice when installed!
     final ai = _offlineAi;

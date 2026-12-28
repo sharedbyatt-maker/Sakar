@@ -20,7 +20,7 @@ const counts = [
   "ศูนย์ หนึ่ง สอง สาม สี่ ห้า หก เจ็ด แปด เก้า สิบ",
   "零 一 二 三 四 五 六 七 八 九 十",
 ].flatMap(row => row.split(" ").map((word, i) => [word, String(i)] as const));
-const countMap = new Map<string,string>([...counts, ["两","2"]]);
+const countMap = new Map<string,string>([...counts, ["两","2"], ["twice","2"]]);
 
 function readCount(word: string): string {
   if (word.length > 15) return word.split("").map(c => c.charCodeAt(0)).join(" ");
@@ -53,7 +53,7 @@ function values(input: string): string {
     .replace(/(\d{1,2})[時时](\d{1,2})分/g, (_, h, m) => h + ":" + m.padStart(2, "0"))
     .replace(/(\d{4})年(\d{1,2})月(\d{1,2})日/g, (_, y, m, d) => y + "-" + m.padStart(2,"0") + "-" + d.padStart(2,"0"))
     .replace(/(?<![\d.零〇一二两三四五六七八九十百千万])[零〇一二两三四五六七八九十百千万]+(?=人|名|个|回|次|円|元|つ|冊|枚|個|日元|人民币|美元|泰铢|公斤|公里)/g, readCount)
-    .replace(/\b(?:zero|one(?=\s+(?:hundred|thousand|million|person|time|item|baht|dollar|yen|kyat|kilogram)\b)|(?<![\s\S])one(?=[.!?]?$)|two|three|four|five|six|seven|eight|nine|ten)\b|(?<!ဆယ့်)(?:သုည|တစ်|နှစ်|သုံး|လေး|ငါး|ခြောက်|ခုနစ်|ရှစ်|ကိုး|တစ်ဆယ်)(?=ရာ(?!ခိုင်)|ထောင်|သောင်း|သိန်း|သန်း|ခါ|ခု|ယောက်|ကြိမ်|ဦး|ဘတ်|ဒေါ်လာ|ကျပ်)|(?<!สิบ)(?<!ร้อย)(?<!พัน)(?:ศูนย์|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ)(?=ร้อย|พัน|หมื่น|แสน|ล้าน|ครั้ง|คน|อัน|บาท|ชิ้น|ดอลลาร์)/g, word => countMap.get(word) ?? word);
+    .replace(/\b(?:zero|one(?=\s+(?:hundred|thousand|million|person|time|item|baht|dollar|yen|kyat|kilogram)\b)|(?<![\s\S])one(?=[.!?]?$)|two|three|four|five|six|seven|eight|nine|ten|twice)\b|(?<!ဆယ့်)(?:တစ်(?=ရာ(?!ခိုင်)|ထောင်|သောင်း|သိန်း|သန်း|ဘတ်|ဒေါ်လာ|ကျပ်)|(?:သုည|နှစ်|သုံး|လေး|ငါး|ခြောက်|ခုနစ်|ရှစ်|ကိုး|တစ်ဆယ်)(?=ရာ(?!ခိုင်)|ထောင်|သောင်း|သိန်း|သန်း|ခါ|ခု|ယောက်|ကြိမ်|ဦး|ဘတ်|ဒေါ်လာ|ကျပ်))|(?<!สิบ)(?<!ร้อย)(?<!พัน)(?:ศูนย์|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ)(?=ร้อย|พัน|หมื่น|แสน|ล้าน|ครั้ง|คน|อัน|บาท|ชิ้น|ดอลลาร์)/g, word => countMap.get(word) ?? word);
   // Shift decimal places as text so monetary values never use floating point.
   s = s.replace(/(?<![\d.])(\d+)(?:\.(\d+))?\s*(hundred\b|thousand\b|million\b|ရာ(?!ခိုင်)|ထောင်|သောင်း|သိန်း|သန်း|ร้อย|พัน|หมื่น|แสน|ล้าน|万)/g, (_, whole, fraction = "", unit) => {
     const n = places[unit];
@@ -82,9 +82,11 @@ export function preservesValues(source: string, output: string) {
   if (a === b) return true;
   // An indefinite classifier can mean "a" in natural speech. Never drop an
   // explicit digit, a standalone count or a unit-bound quantity.
-  const article = /(?:တစ်ခု|一个|一つ|หนึ่งอัน)/;
-  return (a === ":" && b === "1:" && article.test(output)) ||
-         (b === ":" && a === "1:" && article.test(source));
+  const article = /(?:တစ်ခု|တစ်ခါ|တစ်ယောက်|တစ်ကြိမ်|တစ်ဦး|一个|一つ|หนึ่งอัน)/;
+  const digit = /[0-9၀-၉๐-๙０-９]/;
+  return ((a === ":" && b === "1:") || (b === ":" && a === "1:")) &&
+    (article.test(source) || article.test(output)) &&
+    !digit.test(source) && !digit.test(output);
 }
 
 export function checkCompletion(candidate?: {finishReason?: string}) {

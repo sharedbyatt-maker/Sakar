@@ -24,8 +24,9 @@ final _counts = <String, String>{
   ])
     for (final entry in row.split(' ').asMap().entries) entry.value: entry.key.toString(),
   '两': '2',
+  'twice': '2',
 };
-final _count = RegExp(r'\b(?:zero|one(?=\s+(?:hundred|thousand|million|person|time|item|baht|dollar|yen|kyat|kilogram)\b)|(?<![\s\S])one(?=[.!?]?$)|two|three|four|five|six|seven|eight|nine|ten)\b|(?<!ဆယ့်)(?:သုည|တစ်|နှစ်|သုံး|လေး|ငါး|ခြောက်|ခုနစ်|ရှစ်|ကိုး|တစ်ဆယ်)(?=ရာ(?!ခိုင်)|ထောင်|သောင်း|သိန်း|သန်း|ခါ|ခု|ယောက်|ကြိမ်|ဦး|ဘတ်|ဒေါ်လာ|ကျပ်)|(?<!สิบ)(?<!ร้อย)(?<!พัน)(?:ศูนย์|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ)(?=ร้อย|พัน|หมื่น|แสน|ล้าน|ครั้ง|คน|อัน|บาท|ชิ้น|ดอลลาร์)');
+final _count = RegExp(r'\b(?:zero|one(?=\s+(?:hundred|thousand|million|person|time|item|baht|dollar|yen|kyat|kilogram)\b)|(?<![\s\S])one(?=[.!?]?$)|two|three|four|five|six|seven|eight|nine|ten|twice)\b|(?<!ဆယ့်)(?:တစ်(?=ရာ(?!ခိုင်)|ထောင်|သောင်း|သိန်း|သန်း|ဘတ်|ဒေါ်လာ|ကျပ်)|(?:သုည|နှစ်|သုံး|လေး|ငါး|ခြောက်|ခုနစ်|ရှစ်|ကိုး|တစ်ဆယ်)(?=ရာ(?!ခိုင်)|ထောင်|သောင်း|သိန်း|သန်း|ခါ|ခု|ယောက်|ကြိမ်|ဦး|ဘတ်|ဒေါ်လာ|ကျပ်))|(?<!สิบ)(?<!ร้อย)(?<!พัน)(?:ศูนย์|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ)(?=ร้อย|พัน|หมื่น|แสน|ล้าน|ครั้ง|คน|อัน|บาท|ชิ้น|ดอลลาร์)');
 final _amount = RegExp(r'(?:@([a-z]+)@\s*)?(-?(?:\d{1,4}[:/.-]\d{1,2}[:/.-]\d{1,4}|\d{1,2}:\d{2}|\d+(?:\.\d+)?))(?:\s*@([a-z]+)@)?');
 
 String _readCount(Match match) {
@@ -92,9 +93,11 @@ bool preservesValues(String source, String output) {
   if (output.trim().isEmpty) return false;
   final a = _values(source), b = _values(output);
   if (a == b) return true;
-  final article = RegExp('(?:တစ်ခု|一个|一つ|หนึ่งอัน)');
-  return (a == ':' && b == '1:' && article.hasMatch(output)) ||
-      (b == ':' && a == '1:' && article.hasMatch(source));
+  final article = RegExp('(?:တစ်ခု|တစ်ခါ|တစ်ယောက်|တစ်ကြိမ်|တစ်ဦး|一个|一つ|หนึ่งอัน)');
+  final digit = RegExp('[0-9၀-၉๐-๙０-９]');
+  return ((a == ':' && b == '1:') || (b == ':' && a == '1:')) &&
+      (article.hasMatch(source) || article.hasMatch(output)) &&
+      !digit.hasMatch(source) && !digit.hasMatch(output);
 }
 
 String? detectSource(String text) {
