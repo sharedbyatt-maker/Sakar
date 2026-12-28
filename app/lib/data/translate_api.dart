@@ -29,10 +29,12 @@ class TranslateResult {
 class OcrTranslateResult {
   final String extracted;
   final String translated;
+  final String? detectedLang;
 
   const OcrTranslateResult({
     required this.extracted,
     required this.translated,
+    this.detectedLang,
   });
 }
 
@@ -489,7 +491,14 @@ class TranslateApi {
         BurmeseText.normalizeMyanmar(translated),
       );
     }
-    return OcrTranslateResult(extracted: extracted, translated: translated);
+    final detectedLang = (map['detectedLang'] as String?)?.trim();
+    return OcrTranslateResult(
+      extracted: extracted,
+      translated: translated,
+      detectedLang: (detectedLang != null && detectedLang.isNotEmpty)
+          ? detectedLang
+          : null,
+    );
   }
 
   /// AI Understand Mode: explains what a message/document means, actions, deadline, warnings.

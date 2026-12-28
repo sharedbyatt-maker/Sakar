@@ -107,3 +107,19 @@ test('missing budget binding fails closed', async () => {
   assert.equal((await send()).status,503);
   assert.equal(stats.runs,0);
 });
+
+test('ocr-translate accepts auto source language and validates target', async () => {
+  const {env} = fixture();
+  const makeReq = (body) => new Request('https://example.invalid/v1/ocr-translate', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-App-Token': env.APP_API_TOKEN},
+    body: JSON.stringify(body),
+  });
+  const missingImg = await worker.fetch(makeReq({from: 'auto', to: 'my', imageBase64: ''}), env, {waitUntil: () => {}});
+  assert.equal(missingImg.status, 400);
+  assert.equal((await missingImg.json()).error, 'missing_image');
+
+  const badTarget = await worker.fetch(makeReq({from: 'auto', to: 'xx', imageBase64: 'abc'}), env, {waitUntil: () => {}});
+  assert.equal(badTarget.status, 400);
+  assert.equal((await badTarget.json()).error, 'unsupported_language');
+});

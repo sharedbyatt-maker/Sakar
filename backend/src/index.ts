@@ -553,16 +553,22 @@ async function ocrAndTranslateWithGemini(
   mimeType: string,
   from: string,
   to: string
-): Promise<{ extracted: string; translated: string }> {
+): Promise<{ extracted: string; translated: string; detectedLang?: string }> {
   if (!env.GEMINI_API_KEY) {
     throw new Error("gemini_key_missing");
   }
   const model = (env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const targetName = LANG_NAMES[to] ?? to;
   const prompt =
-    `Extract all readable ${LANG_NAMES[from] ?? from} text from this image and translate it naturally into ${LANG_NAMES[to] ?? to} for everyday understanding. ` +
-    `Return ONLY valid JSON in this exact format with no markdown fences: {"extracted":"...","translated":"..."}. ` +
-    `If no readable text is found, return {"extracted":"","translated":""}.`;
+    from === "auto"
+      ? `Detect the language(s) of all readable text in this image (such as Thai, English, Japanese, Chinese, Myanmar, or mixed text). ` +
+        `Extract all readable text accurately, preserving numbers, prices, currencies, dates, and units, and translate it naturally into ${targetName} for everyday understanding. ` +
+        `Return ONLY valid JSON in this exact format with no markdown fences: {"extracted":"...","translated":"...","detectedLang":"my|en|th|ja|zh-Hans"}. ` +
+        `If no readable text is found, return {"extracted":"","translated":"","detectedLang":""}.`
+      : `Extract all readable ${LANG_NAMES[from] ?? from} text from this image and translate it naturally into ${targetName} for everyday understanding. ` +
+        `Return ONLY valid JSON in this exact format with no markdown fences: {"extracted":"...","translated":"...","detectedLang":"${from}"}. ` +
+        `If no readable text is found, return {"extracted":"","translated":"","detectedLang":""}.`;
 
   const res = await fetch(endpoint, {
     method: "POST",
@@ -618,10 +624,12 @@ async function ocrAndTranslateWithGemini(
   const parsed = JSON.parse(cleanedJson) as {
     extracted?: string;
     translated?: string;
+    detectedLang?: string;
   };
   return {
     extracted: (parsed.extracted ?? "").trim(),
     translated: (parsed.translated ?? "").trim(),
+    detectedLang: (parsed.detectedLang ?? "").trim() || undefined,
   };
 }
 
@@ -854,9 +862,10 @@ export default {
       } catch {
         return jsonResponse({ error: "invalid_json" }, 400);
       }
-      const from = mapLangCode((payload.from ?? "").trim());
+      const rawFrom = (payload.from ?? "").trim();
+      const from = !rawFrom || rawFrom === "auto" ? "auto" : mapLangCode(rawFrom);
       const to = mapLangCode((payload.to ?? "").trim());
-      if (!SUPPORTED_LANGS.has(from) || !SUPPORTED_LANGS.has(to)) {
+      if ((from !== "auto" && !SUPPORTED_LANGS.has(from)) || !SUPPORTED_LANGS.has(to)) {
         return jsonResponse({ error: "unsupported_language" }, 400);
       }
       const imageBase64 = (payload.imageBase64 ?? "").trim();
@@ -882,6 +891,7 @@ export default {
         return jsonResponse({
           extracted: result.extracted,
           translated,
+          ...(result.detectedLang ? { detectedLang: result.detectedLang } : {}),
           cached: false,
         });
       } catch (err) {

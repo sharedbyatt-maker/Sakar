@@ -13,7 +13,11 @@ void main() {
       expect(AppLanguages.byApiCode('unknown'), AppLanguages.english);
     });
 
-    test('OcrService routes Thai and Myanmar to cloud vision and EN/JP/CN to on-device ML Kit', () {
+    test('OcrService routes Auto, Thai, and Myanmar to cloud vision and EN/JP/CN to on-device ML Kit', () {
+      expect(OcrService.usesCloudVisionCode(null), isTrue);
+      expect(OcrService.usesCloudVisionCode('auto'), isTrue);
+      expect(OcrService.usesCloudVisionCode('th'), isTrue);
+      expect(OcrService.usesCloudVisionCode('en'), isFalse);
       expect(OcrService.usesCloudVision(AppLanguages.thai), isTrue);
       expect(OcrService.usesCloudVision(AppLanguages.myanmar), isTrue);
       expect(OcrService.usesCloudVision(AppLanguages.english), isFalse);

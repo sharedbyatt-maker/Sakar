@@ -24,8 +24,10 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
   final OcrService _ocr = OcrService();
   final TextEditingController _sourceController = TextEditingController();
 
-  AppLanguage _sourceLang = AppLanguages.thai;
+  // null = Auto-Detect (default so any snapped language translates straight to Myanmar)
+  AppLanguage? _sourceLang;
   AppLanguage _targetLang = AppLanguages.myanmar;
+  String? _detectedLang;
   String? _imagePath;
   String _translatedText = '';
   bool _isProcessing = false;
@@ -41,8 +43,12 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
   Future<void> _pickAndScan(ImageSource source) async {
     setState(() => _error = null);
 
-    if (ref.read(voiceServiceProvider).offlineOnly && OcrService.usesCloudVision(_sourceLang)) {
-      setState(() => _error = 'ဒီဘာသာစကားအတွက် OCR အွန်လိုင်းမုဒ် လိုအပ်ပါတယ်။');
+    final usesVision = OcrService.usesCloudVisionCode(_sourceLang?.apiCode);
+    if (ref.read(voiceServiceProvider).offlineOnly && usesVision) {
+      setState(
+        () => _error =
+            'အလိုအလျောက် / ထိုင်း / မြန်မာ ဓာတ်ပုံဖတ်ရန် အင်တာနက်လိုပါတယ်။ Offline တွင် EN / JP / CN ကို ရွေးဖတ်နိုင်ပါတယ်။',
+      );
       return;
     }
     XFile? picked;
@@ -64,6 +70,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
 
     setState(() {
       _imagePath = picked!.path;
+      _detectedLang = null;
       _isProcessing = true;
       _translatedText = '';
       _fromCache = false;
@@ -71,7 +78,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
     });
 
     try {
-      if (OcrService.usesCloudVision(_sourceLang)) {
+      if (usesVision) {
         final ads = ref.read(adServiceProvider);
         final remaining = await ads.remainingVisionOcrScans();
         if (remaining <= 0) {
@@ -146,7 +153,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
         return;
       }
 
-      final recognized = await _ocr.recognizeFromPath(picked.path, _sourceLang);
+      final recognized = await _ocr.recognizeFromPath(picked.path, _sourceLang!);
       if (!mounted) return;
       _sourceController.text = recognized;
       if (recognized.isEmpty) {
@@ -186,7 +193,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
       final b64 = base64Encode(bytes);
       final res = await ref.read(translateApiProvider).translateImage(
             imageBase64: b64,
-            from: _sourceLang.apiCode,
+            from: _sourceLang?.apiCode ?? 'auto',
             to: _targetLang.apiCode,
           );
       if (!mounted) return;
@@ -201,6 +208,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
       await ads.consumeVisionOcrScan();
       setState(() {
         _translatedText = res.translated;
+        _detectedLang = res.detectedLang;
         _fromCache = false;
         _isProcessing = false;
       });
@@ -208,7 +216,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
         if (!ref.read(translateApiProvider).privateMode) {
           await ref.read(localDbProvider).addHistory(
               HistoryItem(
-                sourceLang: _sourceLang.apiCode,
+                sourceLang: res.detectedLang ?? _sourceLang?.apiCode ?? 'auto',
                 targetLang: _targetLang.apiCode,
                 sourceText: res.extracted,
                 translatedText: res.translated,
@@ -259,7 +267,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
       final st = ref.read(translatorControllerProvider);
       final result = await ref.read(translateApiProvider).translate(
             text: clipped,
-            from: _sourceLang.apiCode,
+            from: _sourceLang?.apiCode ?? 'auto',
             to: _targetLang.apiCode,
             context: st.contextMode.apiValue,
             tone: st.toneMode,
@@ -270,6 +278,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
       if (!mounted) return;
       setState(() {
         _translatedText = result.text;
+        _detectedLang = result.detectedLang ?? _detectedLang;
         _fromCache = result.fromCache;
         _isProcessing = false;
       });
@@ -277,7 +286,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
         if (!ref.read(translateApiProvider).privateMode) {
           await ref.read(localDbProvider).addHistory(
               HistoryItem(
-                sourceLang: _sourceLang.apiCode,
+                sourceLang: result.detectedLang ?? _sourceLang?.apiCode ?? 'auto',
                 targetLang: _targetLang.apiCode,
                 sourceText: clipped,
                 translatedText: result.text,
@@ -310,7 +319,12 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
       AppLanguages.myanmar,
       ...AppLanguages.foreignLanguages,
     ];
-    final usesVision = OcrService.usesCloudVision(_sourceLang);
+    final usesVision = OcrService.usesCloudVisionCode(_sourceLang?.apiCode);
+    final badgeText = _sourceLang == null
+        ? (_detectedLang != null
+            ? 'Auto · ${AppLanguages.byApiCode(_detectedLang!).burmeseName}'
+            : 'Auto · AI Vision')
+        : (usesVision ? 'AI Vision' : 'Offline · On-Device');
 
     return Container(
       decoration: SakarColors.topGlowBackground,
@@ -351,7 +365,7 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
                   border: Border.all(color: SakarColors.hairlineDark),
                 ),
                 child: Text(
-                  usesVision ? 'Gemini Vision' : 'ML Kit · On-Device',
+                  badgeText,
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -375,44 +389,65 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
               children: [
                 Expanded(
                   child: DropdownButtonHideUnderline(
-                    child: DropdownButton<AppLanguage>(
+                    child: DropdownButton<AppLanguage?>(
                       value: _sourceLang,
                       isExpanded: true,
                       dropdownColor: SakarColors.slateElevated,
                       iconEnabledColor: SakarColors.textSecondary,
                       style: const TextStyle(
-                        fontSize: 14,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w600,
                         color: SakarColors.textPrimary,
                       ),
-                      items: OcrService.supportedSourceLanguages
-                          .map(
-                            (lang) => DropdownMenuItem(
-                              value: lang,
-                              child: Text(lang.burmeseName),
-                            ),
-                          )
-                          .toList(),
+                      items: [
+                        const DropdownMenuItem<AppLanguage?>(
+                          value: null,
+                          child: Text(
+                            'အလိုအလျောက် (Auto)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        ...OcrService.supportedSourceLanguages.map(
+                          (lang) => DropdownMenuItem<AppLanguage?>(
+                            value: lang,
+                            child: Text(lang.burmeseName),
+                          ),
+                        ),
+                      ],
                       onChanged: (v) {
-                        if (v != null) setState(() => _sourceLang = v);
+                        setState(() {
+                          _sourceLang = v;
+                          _detectedLang = null;
+                        });
                       },
                     ),
                   ),
                 ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'ဘာသာစကား ပြောင်းလဲရန်',
-                  icon: const Icon(
-                    Icons.swap_horiz_rounded,
-                    color: SakarColors.jadeGlow,
-                    size: 22,
+                if (_sourceLang == null)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10),
+                    child: Icon(
+                      Icons.arrow_forward_rounded,
+                      color: SakarColors.jadeGlow,
+                      size: 20,
+                    ),
+                  )
+                else
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'ဘာသာစကား ပြောင်းလဲရန်',
+                    icon: const Icon(
+                      Icons.swap_horiz_rounded,
+                      color: SakarColors.jadeGlow,
+                      size: 22,
+                    ),
+                    onPressed: () => setState(() {
+                      final tmp = _sourceLang!;
+                      _sourceLang = _targetLang;
+                      _targetLang = tmp;
+                      _detectedLang = null;
+                    }),
                   ),
-                  onPressed: () => setState(() {
-                    final tmp = _sourceLang;
-                    _sourceLang = _targetLang;
-                    _targetLang = tmp;
-                  }),
-                ),
                 Expanded(
                   child: DropdownButtonHideUnderline(
                     child: DropdownButton<AppLanguage>(

@@ -11,9 +11,12 @@ class OcrService {
     AppLanguages.myanmar,
   ];
 
-  /// Thai and Myanmar scripts use Gemini Vision OCR on the backend.
+  /// Thai, Myanmar, and Auto-Detect use Gemini Vision OCR on the backend.
   static bool usesCloudVision(AppLanguage lang) =>
-      lang.apiCode == 'th' || lang.apiCode == 'my';
+      usesCloudVisionCode(lang.apiCode);
+
+  static bool usesCloudVisionCode(String? apiCode) =>
+      apiCode == null || apiCode == 'auto' || apiCode == 'th' || apiCode == 'my';
 
   TextRecognitionScript _scriptFor(AppLanguage lang) {
     switch (lang.apiCode) {
