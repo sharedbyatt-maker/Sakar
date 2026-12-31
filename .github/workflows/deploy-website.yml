@@ -58,7 +58,7 @@ jobs:
             ads_body=$(curl -sS --max-time 15 -w '\n%{http_code}' "https://sakar-app.pages.dev/app-ads.txt" || true)
             ads_code=$(echo "$ads_body" | tail -n1)
             home_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "https://sakar-app.pages.dev/" || echo "000")
-            priv_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "https://sakar-app.pages.dev/privacy" || echo "000")
+            priv_code=$(curl -sSL -o /dev/null -w '%{http_code}' --max-time 15 "https://sakar-app.pages.dev/privacy/" || echo "000")
             if [ "$ads_code" = "200" ] && echo "$ads_body" | grep -q "pub-7351657203026829" && [ "$home_code" = "200" ] && [ "$priv_code" = "200" ]; then
               echo "Live website verified: / ($home_code), /privacy ($priv_code), /app-ads.txt ($ads_code)"
               exit 0
