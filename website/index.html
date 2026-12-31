@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="my">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sakar — Myanmar AI Translator</title>
+  <meta name="description" content="Real-time voice, LIVE & Simul interpreter, Camera OCR, and on-device offline AI translation for Myanmar, English, Thai, Japanese, and Chinese." />
+  <meta name="theme-color" content="#091418" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #091418;
+      --surface: #102026;
+      --surface-alt: #13262d;
+      --border: rgba(255, 255, 255, 0.08);
+      --jade: #2dd4bf;
+      --jade-soft: rgba(45, 212, 191, 0.14);
+      --gold: #fde68a;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Myanmar", sans-serif;
+      background: radial-gradient(900px 420px at 50% -120px, rgba(45, 212, 191, 0.16), transparent 65%), var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .wrap {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 28px 20px 56px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.2px;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      background: var(--jade);
+      box-shadow: 0 0 18px rgba(45, 212, 191, 0.7);
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 14px;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    nav a:hover { color: var(--jade); }
+    .hero {
+      text-align: center;
+      padding: 56px 0 42px;
+    }
+    .pill {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--jade-soft);
+      border: 1px solid rgba(45, 212, 191, 0.35);
+      color: var(--jade);
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0 0 14px;
+      font-size: clamp(32px, 6vw, 48px);
+      line-height: 1.15;
+      letter-spacing: -0.6px;
+    }
+    .sub-en {
+      max-width: 640px;
+      margin: 0 auto 10px;
+      font-size: 17px;
+      color: #cbd5e1;
+    }
+    .sub-my {
+      max-width: 640px;
+      margin: 0 auto 28px;
+      font-size: 16px;
+      color: var(--gold);
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 22px;
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: opacity 0.15s ease;
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn-primary {
+      background: var(--jade);
+      color: #06211e;
+    }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin: 24px 0 40px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+    }
+    .card h2 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      color: var(--jade);
+    }
+    .card p {
+      margin: 0;
+      font-size: 14px;
+      color: #cbd5e1;
+    }
+    .card .my {
+      margin-top: 8px;
+      color: var(--gold);
+      font-size: 13.5px;
+    }
+    .info {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px 22px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 14px;
+      align-items: center;
+    }
+    .info strong { color: var(--text); }
+    .info span { color: var(--muted); font-size: 14px; }
+    footer {
+      margin-top: 40px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    footer a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    footer a:hover { color: var(--jade); }
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="/">
+        <span class="dot" aria-hidden="true"></span>
+        <span>Sakar</span>
+      </a>
+      <nav aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="/privacy">Privacy Policy</a>
+        <a href="mailto:bangkokboss231@gmail.com">Contact</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="pill">MY ⇄ EN · TH · JP · CN</div>
+        <h1>Sakar — Myanmar AI Translator</h1>
+        <p class="sub-en">Real-time voice conversation, Simul listen-only captions, Camera OCR &amp; explanation, and optional on-device offline AI translation built for everyday life.</p>
+        <p class="sub-my">မြန်မာ ⇄ အင်္ဂလိပ်၊ ထိုင်း၊ ဂျပန်၊ တရုတ် အပြန်အလှန် အချိန်နှင့်တစ်ပြေးညီ စကားပြောဘာသာပြန်၊ ကင်မရာစာဖတ် နှင့် Offline AI စနစ်။</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://play.google.com/store/apps/details?id=com.sharedbyatt.sakar" rel="noopener noreferrer">Get it on Google Play</a>
+          <a class="btn btn-secondary" href="/privacy">Privacy Policy</a>
+        </div>
+      </section>
+
+      <section id="features" class="grid" aria-label="Key Features">
+        <article class="card">
+          <h2>LIVE &amp; Simul Interpreter</h2>
+          <p>Hands-free two-way conversation mode, plus Simul listen-only captions with instant mute control.</p>
+          <p class="my">လက်မလွှတ်ဘဲ အပြန်အလှန် စကားပြန်နှင့် တစ်ဖက်တည်း နားထောင်စာတန်းထိုး စနစ်။</p>
+        </article>
+        <article class="card">
+          <h2>Camera Snap &amp; Explain</h2>
+          <p>Auto-detect text in photos, menus, signs, and documents, then translate clearly into Myanmar.</p>
+          <p class="my">ဆိုင်းဘုတ်၊ မီနူးနှင့် စာရွက်စာတမ်းများကို ဘာသာစကား အလိုအလျောက်သိရှိပြီး ရှင်းပြဘာသာပြန်။</p>
+        </article>
+        <article class="card">
+          <h2>Offline AI Packs</h2>
+          <p>Optional downloadable Burmese voice, speech recognition, and offline translation packs when you have no internet.</p>
+          <p class="my">အင်တာနက်မရှိချိန်တွင်ပါ အသုံးပြုနိုင်မည့် Offline မြန်မာအသံနှင့် ဘာသာပြန် Pack များ။</p>
+        </article>
+        <article class="card">
+          <h2>Private &amp; Custom Dictionary</h2>
+          <p>No account required. Save custom terminology that guides full-sentence AI translations for work or daily needs.</p>
+          <p class="my">အကောင့်ဖွင့်စရာမလိုဘဲ ကိုယ်ပိုင်အဘိဓာန် စကားလုံးများ သိမ်းဆည်းအသုံးပြုနိုင်သည်။</p>
+        </article>
+      </section>
+
+      <section class="info">
+        <div>
+          <strong>SharedByAtt</strong><br />
+          <span>Android Package: <code>com.sharedbyatt.sakar</code></span>
+        </div>
+        <a class="btn btn-secondary" href="mailto:bangkokboss231@gmail.com">bangkokboss231@gmail.com</a>
+      </section>
+    </main>
+
+    <footer>
+      <span>© 2026 SharedByAtt · Sakar</span>
+      <div class="links">
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/app-ads.txt">app-ads.txt</a>
+        <a href="https://github.com/sharedbyatt-maker/Sakar/issues" rel="noopener noreferrer">Support</a>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

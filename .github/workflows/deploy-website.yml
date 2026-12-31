@@ -1,0 +1,69 @@
+name: Deploy Website (Cloudflare Pages)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - ".github/workflows/deploy-website.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-website
+  cancel-in-progress: false
+
+jobs:
+  deploy-website:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Validate app-ads.txt
+        run: |
+          expected="google.com, pub-7351657203026829, DIRECT, f08c47fec0942fa0"
+          grep -Fxq "$expected" website/app-ads.txt
+          echo "app-ads.txt content verified."
+
+      - name: Install Wrangler from backend
+        working-directory: backend
+        run: npm ci
+
+      - name: Deploy to Cloudflare Pages
+        working-directory: backend
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '350e79fdd9728a3ea894269c8b6ab3f2' }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN secret is not set — skipping Pages deploy."
+            exit 0
+          fi
+          npx wrangler pages project create sakar-app --production-branch=main || true
+          npx wrangler pages deploy ../website --project-name=sakar-app --branch=main --commit-dirty=true
+
+      - name: Verify Live Website
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice::Skipping live website check until CLOUDFLARE_API_TOKEN is set."
+            exit 0
+          fi
+          for attempt in 1 2 3 4; do
+            sleep 5
+            ads_body=$(curl -sS --max-time 15 -w '\n%{http_code}' "https://sakar-app.pages.dev/app-ads.txt" || true)
+            ads_code=$(echo "$ads_body" | tail -n1)
+            home_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "https://sakar-app.pages.dev/" || echo "000")
+            priv_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "https://sakar-app.pages.dev/privacy" || echo "000")
+            if [ "$ads_code" = "200" ] && echo "$ads_body" | grep -q "pub-7351657203026829" && [ "$home_code" = "200" ] && [ "$priv_code" = "200" ]; then
+              echo "Live website verified: / ($home_code), /privacy ($priv_code), /app-ads.txt ($ads_code)"
+              exit 0
+            fi
+            echo "Attempt $attempt: /=$home_code /privacy=$priv_code /app-ads.txt=$ads_code"
+          done
+          echo "::error::Live website verification failed."
+          exit 1
